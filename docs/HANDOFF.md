@@ -29,7 +29,7 @@ Phone and iPad round, with tests for each part:
 ### Done
 - Helper: all of the above, plus `styles.css` for the pane, Jump to and the popover. The README and CHANGELOG are updated, the manifest is at 1.4.0, and CLAUDE.md is new. `node --test`: 55 pass, 0 fail (14 new).
 - Theme: the 12/4 block copied verbatim, plus the older vault-only phone block above it (it paints the app's backdrop, and the 12/4 block paints the note page, so they don't clash). The repo theme now equals the vault theme, plus the helper 1.4 styles. The manifest is at 1.3.6 and the CHANGELOG is updated. `node --test`: 3 pass (2 new: braces balance; the new selectors are present).
-- the owner said ship it. Both repos pushed to `main` (the workflow releases helper 1.4.0; the theme release follows its own process). The vault copies were backed up, then replaced.
+- the owner said ship it. Both repos were pushed to `main`, and both release workflows succeeded (helper 1.4.0, theme 1.3.6). The vault copies were backed up, then replaced.
 
 ### Next
 - Try each part on the iPhone and the iPad: the ORKA pane, Jump to, a row tap on Home and in today's note, an eye tap in editing view, and Start today on two devices.
