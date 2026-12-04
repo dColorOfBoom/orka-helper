@@ -1,0 +1,56 @@
+/* ORKA Helper: the Pomodoro and Progress panels and the status-bar timer.
+   Plain Obsidian variables back every ORKA one, so the panels look right under any theme;
+   the ORKA theme carries the same rules. */
+
+.orka-focus { padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; font-family: var(--vl-font-ui, var(--font-interface)); }
+.orka-focus-card { padding: 10px 12px 12px; border-radius: 10px; background: var(--vl-panel, var(--background-secondary)); border: 1px solid var(--vl-hair, var(--background-modifier-border)); }
+.orka-focus-label { font: 700 0.68rem/1.3 var(--vl-font-ui, var(--font-interface)); letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
+.orka-focus-time { font-size: 2.2rem; font-weight: 750; line-height: 1.1; font-variant-numeric: tabular-nums; text-align: center; }
+.orka-focus-mode { text-align: center; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px; }
+.orka-focus-bar { height: 6px; border-radius: 999px; background: var(--vl-hair, var(--background-modifier-border)); overflow: hidden; }
+.orka-focus-bar-fill { height: 100%; width: 0; border-radius: 999px; background: var(--vl-coral-ink, var(--color-red)); transition: width 0.9s linear; }
+.orka-focus.is-break .orka-focus-bar-fill { background: var(--vl-teal, var(--color-green)); }
+.orka-focus-buttons { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
+.orka-focus-buttons .orka-button { font: 650 0.8rem/1 var(--vl-font-ui, var(--font-interface)); padding: 7px 14px; border-radius: 999px; cursor: pointer; box-shadow: none; border: 1px solid var(--vl-hair, var(--background-modifier-border)); background: var(--vl-page, var(--background-primary)); }
+.orka-focus-rings { display: flex; justify-content: space-between; gap: 6px; }
+.orka-focus-ring { position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; }
+.orka-focus-ring svg { width: 64px; height: 64px; }
+.orka-ring-track { fill: none; stroke: var(--vl-hair, var(--background-modifier-border)); stroke-width: 6; }
+.orka-ring-arc { fill: none; stroke: var(--vl-gold, var(--color-yellow)); stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset 0.6s ease; }
+.orka-focus-ring:nth-child(2) .orka-ring-arc { stroke: var(--vl-teal, var(--color-green)); }
+.orka-focus-ring:nth-child(3) .orka-ring-arc { stroke: var(--vl-blue, var(--color-blue)); }
+.orka-ring-value { position: absolute; top: 22px; width: 100%; text-align: center; font-size: 0.78rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.orka-ring-name { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+
+/* The Pomodoro's sound row: which chime, and mute */
+.orka-focus-sound { display: flex; gap: 6px; align-items: center; justify-content: center; margin-top: 10px; }
+.orka-focus-sound .orka-chime { font-size: 0.78rem; height: 28px; padding: 0 24px 0 10px; border-radius: 999px; min-width: 0; max-width: 7.4rem; text-overflow: ellipsis; }
+.orka-focus-sound .orka-classic { font: 650 0.75rem/1 var(--vl-font-ui, var(--font-interface)); font-variant-numeric: tabular-nums; height: 28px; padding: 0 10px; border-radius: 999px; box-shadow: none; cursor: pointer; white-space: nowrap; border: 1px solid var(--vl-hair, var(--background-modifier-border)); background: none; color: var(--text-muted); }
+.orka-focus-sound .orka-classic.is-on { background: var(--vl-coral-ink, var(--color-red)); border-color: transparent; color: var(--vl-on-mark, var(--text-on-accent)); }
+.orka-focus-sound .orka-mute { flex: none; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; box-shadow: none; cursor: pointer; border: 1px solid var(--vl-hair, var(--background-modifier-border)); background: none; color: var(--text-muted); }
+.orka-focus-sound .orka-mute svg { width: 15px; height: 15px; }
+.orka-focus-sound .orka-mute.is-muted { color: var(--text-faint); }
+.orka-focus-sound button:disabled, .orka-focus-clock .orka-step:disabled { opacity: 0.4; cursor: default; }
+/* The clock with − and + beside it, and the four round dots under it (classic rounds only) */
+.orka-focus-clock { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.orka-focus-clock .orka-step { flex: none; width: 26px; height: 26px; padding: 0; border-radius: 50%; font: 700 1rem/1 var(--vl-font-ui, var(--font-interface)); box-shadow: none; cursor: pointer; border: 1px solid var(--vl-hair, var(--background-modifier-border)); background: var(--vl-page, var(--background-primary)); color: var(--text-muted); }
+.orka-focus-rounds { display: none; gap: 4px; margin-left: 8px; vertical-align: middle; }
+.orka-focus-rounds.is-shown { display: inline-flex; }
+.orka-focus-rounds i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--text-muted); }
+.orka-focus-rounds i.is-done { background: var(--text-muted); }
+.orka-focus-rounds i.is-now { border-color: var(--vl-coral-ink, var(--color-red)); background: var(--vl-coral-ink, var(--color-red)); }
+
+/* When a session ends: a slow warm glow that swells and fades twice. Never a flash or a strobe. */
+@keyframes orka-ring-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(var(--vl-gold-rgb, 226, 165, 32), 0); }
+  50% { box-shadow: 0 0 18px 6px rgba(var(--vl-gold-rgb, 226, 165, 32), 0.55); }
+}
+.orka-focus-card.is-ringing, .status-bar-item.orka-pomodoro.is-ringing { animation: orka-ring-glow 2.2s ease-in-out 2; border-radius: 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .orka-focus-card.is-ringing, .status-bar-item.orka-pomodoro.is-ringing { animation: none; box-shadow: 0 0 0 2px rgba(var(--vl-gold-rgb, 226, 165, 32), 0.7); }
+}
+
+/* The status-bar timer */
+.status-bar-item.orka-pomodoro { cursor: pointer; font-variant-numeric: tabular-nums; }
+.status-bar-item.orka-pomodoro.is-running { color: var(--vl-coral-ink, var(--color-red)); }
+.status-bar-item.orka-pomodoro.is-running.is-break { color: var(--vl-teal, var(--color-green)); }

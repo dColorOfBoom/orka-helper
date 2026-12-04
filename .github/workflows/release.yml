@@ -1,0 +1,23 @@
+name: Release
+# When manifest.json's version changes on main, publish a GitHub release with that tag,
+# carrying main.js, manifest.json and styles.css (what Obsidian downloads).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release the manifest version if it is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -r .version manifest.json)
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release $VERSION already exists"; exit 0
+          fi
+          gh release create "$VERSION" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "ORKA Helper $VERSION" --notes "Plugin release $VERSION."

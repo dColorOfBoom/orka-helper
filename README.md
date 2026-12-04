@@ -1,0 +1,60 @@
+# ORKA Helper
+
+**Run your day from one page.**
+The plugin half of the [ORKA theme](https://github.com/dColorOfBoom/orka-obsidian-theme). The theme draws; this does the rest.
+
+![The menu on a to-do](https://raw.githubusercontent.com/dColorOfBoom/orka-obsidian-theme/main/img/todo-menu.png)
+
+- **Right-click any to-do.** Set its status, send it to Today, Deck or Waiting, or give it a date.
+- **A focus timer you set yourself.** − and + pick the minutes. Or one tap for classic rounds: 25 on, 5 off, four times, then 15 off.
+- **Detail behind an eye.** To-dos stay one line. Hover for the rest.
+- **One-button mornings.** Start today, and an inbox box that files what you type.
+- **A calendar and progress rings** for the day, month and year.
+
+## Install
+
+Settings → Community plugins → Browse → search **ORKA Helper** → Install → Enable.
+
+**Or let Claude do it:** paste the prompt in the theme's [SETUP.md](https://github.com/dColorOfBoom/orka-obsidian-theme/blob/main/SETUP.md).
+
+<details>
+<summary><b>Everything it does</b></summary>
+
+- **Section letters.** ORKA letters every `##` heading (A, B, C) and every `###` under it (A.1, A.2). The helper keeps the count right on long notes.
+- **To-do menu.** Works in reading view, Live Preview and Dataview lists. Statuses: To do, Done, Half done, Skipped, Moved on, Important, Question. It also sets a lane, adds background, and moves the to-do to Today, Deck, Waiting or a date. Half done in today's note moves the to-do to Waiting.
+- **Background.** "Background…" writes one or two lines into a Background note and puts a small eye at the end of the to-do.
+- **Overdue dates turn red** in a Later dates list. It reads `**Sat 12/5**`, `**Week of 12/7**`, `**Mid-December**`, ranges and years.
+- **Home panels.** Panel titles open their notes; `+` adds a to-do there.
+- **Focus timer.** Your own length from 5 to 90 minutes, or classic rounds with four dots that show where you are. Start/Pause, Reset, four chimes, a speaker button to mute, a slow glow and a desktop notification when a session ends. Length and rounds only change while the timer is stopped. Also in the status bar.
+- **Calendar.** Click a day to open or make its daily note.
+- **Progress.** How far through the day, month and year.
+- **Quick add** (a command, also for the phone toolbar) and **Move to DELETE ME** in the file menu.
+
+The daily-note features read your Daily notes settings. The Today, Deck, Waiting and Background features only appear when those notes exist (`10 Today/Deck.md`, `10 Today/Background.md`).
+
+</details>
+
+<details>
+<summary><b>Buttons and the inbox box</b> (code)</summary>
+
+A code block named `orka-buttons`. A `Label = command-id, command-id` line becomes a button that runs those commands in order. A `capture: path#Section` line becomes a box that adds what you type to that note.
+
+````markdown
+```orka-buttons
+capture: 00 Inbox/00 Inbox.md#Unsorted
+Start today = daily-notes
+```
+````
+
+</details>
+
+<details>
+<summary><b>Install by hand, and tests</b></summary>
+
+Copy `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/dColorOfBoom/orka-helper/releases/latest) into `YourVault/.obsidian/plugins/orka-helper/`, then enable ORKA Helper under Community plugins.
+
+`node --test` (Node 18 or later) runs the checks in `test/`.
+
+</details>
+
+Versions in [CHANGELOG.md](CHANGELOG.md). MIT licence.
