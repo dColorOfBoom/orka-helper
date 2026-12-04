@@ -404,13 +404,13 @@ test('a chime that fails still leaves the glow, the notice, the notification and
   assert.ok(!classes.has('is-ringing'));
 });
 
-test('saved settings: unreadable data gives the defaults; first start saves once, not three times', async () => {
-  assert.deepEqual(H.settingsFrom(null), { calendarShown: false, focusShown: false, progressShown: false, chime: 'two-note', muted: false, focusMinutes: 25, classic: false });
+test('saved settings: unreadable data gives the defaults; the old synced panel flags are dropped', async () => {
+  assert.deepEqual(H.settingsFrom(null), { chime: 'two-note', muted: false, focusMinutes: 25, classic: false });
   assert.deepEqual(H.settingsFrom('oops'), H.settingsFrom(null));
   assert.deepEqual(H.settingsFrom([1]), H.settingsFrom(null));
   assert.deepEqual(H.settingsFrom({ chime: 'kazoo', muted: 'yes' }), H.settingsFrom(null));
-  assert.deepEqual(H.settingsFrom({ chime: 'bell', muted: true, calendarShown: true }),
-    { calendarShown: true, focusShown: false, progressShown: false, chime: 'bell', muted: true, focusMinutes: 25, classic: false });
+  assert.deepEqual(H.settingsFrom({ chime: 'bell', muted: true, calendarShown: true, focusShown: true, progressShown: false }),
+    { chime: 'bell', muted: true, focusMinutes: 25, classic: false });
 
   const helper = setup({});
   helper.loadData = async () => { throw new SyntaxError('Unexpected end of JSON input'); };
@@ -419,22 +419,70 @@ test('saved settings: unreadable data gives the defaults; first start saves once
   console.error = (...args) => logged.push(args);
   try { assert.deepEqual(await helper.loadSettings(), H.settingsFrom(null)); } finally { console.error = original; }
   assert.equal(logged.length, 1);
+  assert.equal(helper.hadLegacyKeys, false);
 
-  let saves = 0;
-  const opened = [];
+  helper.loadData = async () => ({ chime: 'wood', calendarShown: true });
+  assert.equal((await helper.loadSettings()).chime, 'wood');
+  assert.equal(helper.hadLegacyKeys, true); // onload saves once, so data.json loses them
+});
+
+/** A plugin over a fake workspace and a fake per-vault local storage (one per device). */
+function panelSetup(storage, { open = [] } = {}) {
+  const helper = setup({});
   helper.settingsData = H.settingsFrom(null);
+  let saves = 0;
   helper.saveData = async () => { saves += 1; };
+  const opened = [];
+  const detached = [];
+  const leaves = Object.fromEntries(open.map((type) => [type, [{ detach: () => detached.push(type) }]]));
+  helper.app.loadLocalStorage = (key) => (key in storage ? JSON.parse(JSON.stringify(storage[key])) : null);
+  helper.app.saveLocalStorage = (key, value) => { storage[key] = JSON.parse(JSON.stringify(value)); };
   helper.app.workspace = {
-    getLeavesOfType: () => [],
+    getLeavesOfType: (type) => leaves[type] || [],
     getRightLeaf: () => ({ setViewState: async (state) => { opened.push(state.type); } }),
     revealLeaf() {},
   };
+  helper.opened = helper.loadOpened();
+  return { helper, opened, detached, saves: () => saves };
+}
+
+test('panels open once per device: kept in local storage, never in the synced data.json', async (t) => {
+  t.after(() => { fakeObsidian.Platform.isMobile = false; });
+  const pc = {};
+  const first = panelSetup(pc);
+  await first.helper.showPanesAtFirstStart();
+  assert.deepEqual(first.opened, ['orka-calendar', 'orka-focus', 'orka-progress']);
+  assert.equal(first.saves(), 0);                                    // nothing written to data.json
+  assert.deepEqual(pc['orka-helper-opened'], { 'orka-calendar': true, 'orka-focus': true, 'orka-progress': true });
+
+  const again = panelSetup(pc);                                      // the next start on the PC: closed stays closed
+  await again.helper.showPanesAtFirstStart();
+  assert.deepEqual(again.opened, []);
+
+  fakeObsidian.Platform.isMobile = true;                             // the iPad syncs the same data.json, but not the PC's storage
+  const ipad = {};
+  const tablet = panelSetup(ipad, { open: ['orka-calendar'] });
+  await tablet.helper.showPanesAtFirstStart();
+  assert.deepEqual(tablet.opened, ['orka-side']);                    // one ORKA pane, no separate panels
+  assert.deepEqual(tablet.detached, ['orka-calendar']);              // it replaces the calendar this iPad had open
+  assert.deepEqual(ipad['orka-helper-opened'], { 'orka-side': true });
+  const later = panelSetup(ipad);
+  await later.helper.showPanesAtFirstStart();
+  assert.deepEqual(later.opened, []);
+});
+
+test('a panel already open counts as opened, so closing it later keeps it closed', async () => {
+  const storage = {};
+  const { helper, opened } = panelSetup(storage, { open: ['orka-calendar', 'orka-focus', 'orka-progress'] });
   await helper.showPanesAtFirstStart();
-  assert.deepEqual(opened, ['orka-calendar', 'orka-focus', 'orka-progress']);
-  assert.equal(saves, 1);
-  assert.ok(helper.settingsData.calendarShown && helper.settingsData.focusShown && helper.settingsData.progressShown);
-  await helper.showPanesAtFirstStart(); // the next start: closed panels stay closed, nothing to save
-  assert.equal(saves, 1);
+  assert.deepEqual(opened, []);
+  assert.deepEqual(storage['orka-helper-opened'], { 'orka-calendar': true, 'orka-focus': true, 'orka-progress': true });
+});
+
+test('readOpened: only true flags count; anything unreadable is none', () => {
+  assert.deepEqual(H.readOpened({ 'orka-side': true, 'orka-focus': 'yes' }), { 'orka-side': true });
+  assert.deepEqual(H.readOpened('{"orka-calendar":true}'), { 'orka-calendar': true });
+  for (const bad of [null, undefined, 'not json', '[true]', [1], 7]) assert.deepEqual(H.readOpened(bad), {});
 });
 
 // ---------- 1.3.0: your own length, and classic rounds ----------
@@ -507,4 +555,211 @@ test('the fourth classic round ends in a long break, and the status bar says so'
   assert.match(notices[0], /Round 4 done\. Take 15 minutes\./);
   assert.match(drawn[drawn.length - 1], /15:00 long break/);
   assert.deepEqual(helper.pomodoroState().round, 4);
+});
+
+// ---------- 1.4.0: today stays single ----------
+
+// Today's list from 12/4/26 after two devices started the same day (every line came back three times).
+const TRIPLED = ['# Friday, December 4, 2026', '', '## Today',
+  '- [ ] DC 311: void the duplicate ticket [[Background#^dc-tickets|👁]] %%money%%',
+  '- [ ] Call MTRS: withdraw retirement funds [[Background#^mtrs|👁]] %%money%%',
+  '- [ ] DC 311: void the duplicate ticket [[Background#^dc-tickets|👁]] %%money%%',
+  '- [ ] Call MTRS: withdraw retirement funds [[Background#^mtrs|👁]] %%money%%',
+  '- [ ] Photo ID for Clipboard shifts [[Background#^clipboard-id|👁]] %%jobs%%',
+  '- [ ] Photo ID for Clipboard shifts [[Background#^clipboard-id|👁]] %%jobs%%',
+  '- [ ] Walk', '', '', '## Tomorrow (plan ahead)', '- [ ] Walk', '- [ ] Walk'];
+
+test('dedupe: exact duplicate open to-dos leave Today, the first of each stays, other sections are untouched', () => {
+  const { lines, removed } = H.dedupeTodaySection(TRIPLED);
+  assert.equal(removed, 3);
+  assert.deepEqual(lines, ['# Friday, December 4, 2026', '', '## Today',
+    '- [ ] DC 311: void the duplicate ticket [[Background#^dc-tickets|👁]] %%money%%',
+    '- [ ] Call MTRS: withdraw retirement funds [[Background#^mtrs|👁]] %%money%%',
+    '- [ ] Photo ID for Clipboard shifts [[Background#^clipboard-id|👁]] %%jobs%%',
+    '- [ ] Walk', '', '', '## Tomorrow (plan ahead)', '- [ ] Walk', '- [ ] Walk']);
+  assert.equal(H.dedupeTodaySection(lines).removed, 0); // running it again changes nothing
+});
+
+test('dedupe: only exact open twins go; done, half-done, empty, different sub-lines and look-alikes stay', () => {
+  const lines = ['## Today',
+    '- [x] pay rent', '- [x] pay rent',            // done twice: a record, kept
+    '- [/] call bank', '- [ ] call bank',          // not the same line
+    '- [ ] ', '- [ ] ',                            // the template's blanks
+    '- [ ] book dentist', '    - ask for Saturday', '- [ ] book dentist', '    - ask for Monday', // different sub-lines
+    '- [ ] email Sam', '    - re: invoice', '- [ ] email Sam', '    - re: invoice',             // the same with its sub-line
+    '- [ ] Email Sam',                             // a capital letter: not exact
+    '- [ ] water plants  ', '- [ ] water plants'];  // trailing spaces don't count
+  const { lines: out, removed } = H.dedupeTodaySection(lines);
+  assert.equal(removed, 2);
+  assert.deepEqual(out, ['## Today', '- [x] pay rent', '- [x] pay rent', '- [/] call bank', '- [ ] call bank', '- [ ] ', '- [ ] ',
+    '- [ ] book dentist', '    - ask for Saturday', '- [ ] book dentist', '    - ask for Monday',
+    '- [ ] email Sam', '    - re: invoice', '- [ ] Email Sam', '- [ ] water plants  ']);
+  assert.deepEqual(H.dedupeTodaySection(['## Deck', '- [ ] a', '- [ ] a']), { lines: ['## Deck', '- [ ] a', '- [ ] a'], removed: 0 });
+});
+
+/** A plugin whose today's note is `text`, with the leaves given (to say whether an editor shows it). */
+function dedupeSetup(text, leaves = []) {
+  const files = { [DAY]: text };
+  const helper = setup(files);
+  helper.dailyPath = () => DAY;
+  helper.app.workspace = { iterateAllLeaves: (fn) => leaves.forEach(fn) };
+  return { helper, files };
+}
+
+test('dedupeToday writes only when something goes, and says how many', async () => {
+  const { helper, files } = dedupeSetup(TRIPLED.join('\n'));
+  assert.equal(await helper.dedupeToday(), 3);
+  assert.match(notices[0], /removed 3 duplicate to-dos/);
+  const after = files[DAY];
+  assert.equal(await helper.dedupeToday(), 0);
+  assert.equal(files[DAY], after);
+  assert.equal(notices.length, 1);
+});
+
+test('a sync merge into today\'s note is tidied once it settles, but never while an editor shows the note', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const editorView = Object.assign(Object.create(fakeObsidian.MarkdownView.prototype), { file: { path: DAY }, getMode: () => 'source' });
+  const readingView = Object.assign(Object.create(fakeObsidian.MarkdownView.prototype), { file: { path: DAY }, getMode: () => 'preview' });
+
+  const typing = dedupeSetup('', [{ view: editorView }]);
+  let runs = 0;
+  typing.helper.dedupeToday = async () => { runs += 1; };
+  typing.helper.onNoteChanged(new TFile(DAY));
+  t.mock.timers.tick(5000);
+  assert.equal(runs, 0);
+
+  const reading = dedupeSetup('', [{ view: readingView }]);
+  reading.helper.dedupeToday = async () => { runs += 1; };
+  reading.helper.onNoteChanged(new TFile(DAY));
+  reading.helper.onNoteChanged(new TFile(DAY));      // a burst of changes: one tidy
+  reading.helper.onNoteChanged(new TFile(DECK));     // another note: ignored
+  t.mock.timers.tick(1499);
+  assert.equal(runs, 0);
+  t.mock.timers.tick(1);
+  assert.equal(runs, 1);
+});
+
+test('Start today and the rollover tidy Today afterwards; other buttons don\'t', async () => {
+  const { helper } = dedupeSetup('');
+  const ran = [];
+  helper.app.commands = { findCommand: () => true, executeCommandById: (id) => ran.push(id) };
+  let tidied = 0;
+  helper.dedupeTodayWhenSettled = async () => { tidied += 1; };
+  await helper.runCommands(['editor:toggle-fold']);
+  assert.equal(tidied, 0);
+  await helper.runCommands(['daily-notes']);
+  await helper.runCommands(['obsidian-rollover-daily-todos:obsidian-rollover-daily-todos-rollover']);
+  assert.equal(tidied, 2);
+  assert.deepEqual(ran, ['editor:toggle-fold', 'daily-notes', 'obsidian-rollover-daily-todos:obsidian-rollover-daily-todos-rollover']);
+});
+
+// ---------- 1.4.0: the ORKA pane's Jump to ----------
+
+test('Jump to lists headings 1–3 as plain words with their lines', () => {
+  const at = (line) => ({ start: { line } });
+  const headings = [
+    { heading: 'Friday', level: 1, position: at(0) },
+    { heading: 'Today', level: 2, position: at(4) },
+    { heading: 'Money [[Shivers|house]]', level: 3, position: at(9) },
+    { heading: 'Deep', level: 4, position: at(12) },
+    { heading: '   ', level: 2, position: at(15) },
+  ];
+  assert.deepEqual(H.jumpTargets(headings), [
+    { text: 'Friday', level: 1, line: 0 }, { text: 'Today', level: 2, line: 4 }, { text: 'Money house', level: 3, line: 9 }]);
+  assert.deepEqual(H.jumpTargets(undefined), []);
+});
+
+// ---------- 1.4.0: touch ----------
+
+test('eyeIdOf reads Background and old Dots eyes only', () => {
+  assert.equal(H.eyeIdOf('Background#^dc-tickets'), 'dc-tickets');
+  assert.equal(H.eyeIdOf('Dots#^room'), 'room');
+  assert.equal(H.eyeIdOf('Deck#^room'), null);
+  assert.equal(H.eyeIdOf('Background#Closed'), null);
+  assert.equal(H.eyeIdOf(null), null);
+});
+
+/** A stand-in for a DOM element: `closest` answers from `matches`, keyed by the selector the plugin asks for. */
+function fakeEl({ matches = {}, links = [], path, ownerLi } = {}) {
+  const el = { dataset: path ? { vlPath: path } : {}, matches, links,
+    closest: (selector) => (selector === 'li' ? ownerLi || null : matches[selector] || null),
+    querySelectorAll: () => el.links,
+    getAttribute: (name) => (name === 'data-href' ? el.href : null) };
+  return el;
+}
+
+function tapSetup(viewPath) {
+  const helper = setup({});
+  const shown = [];
+  helper.showTaskPopover = (options) => shown.push(options);
+  helper.markdownViewContaining = () => ({ file: { path: viewPath } });
+  const tap = (target) => {
+    const event = { target, stopped: false, preventDefault() { this.stopped = true; }, stopPropagation() {} };
+    helper.onTap(event);
+    return event.stopped;
+  };
+  return { helper, shown, tap };
+}
+
+test('tap: a row in its own note shows its background; with no background the tap does nothing', () => {
+  const { shown, tap } = tapSetup(DAY);
+  const row = fakeEl({ path: DAY });
+  const eye = fakeEl({ ownerLi: row });
+  eye.href = 'Background#^mtrs';
+  row.links = [eye];
+  const text = fakeEl({ matches: { 'li.task-list-item': row } });
+  assert.equal(tap(text), true);
+  assert.deepEqual(shown, [{ anchor: row, id: 'mtrs', row: null }]); // no "Go to note": this is the note
+
+  const plain = fakeEl({ path: DAY });
+  assert.equal(tap(fakeEl({ matches: { 'li.task-list-item': plain } })), false);
+  assert.equal(shown.length, 1);
+});
+
+test('tap: on Home a row offers Go to note too; the checkbox and other links keep working', () => {
+  const { shown, tap } = tapSetup('Home.md');
+  const row = fakeEl();                                          // drawn by Dataview: no note path on it
+  const text = fakeEl({ matches: { 'li.task-list-item': row, '.cm-editor': {}, '.block-language-dataview': {} } });
+  assert.equal(tap(text), true);
+  assert.deepEqual(shown, [{ anchor: row, id: null, row }]);
+
+  const checkbox = fakeEl({ matches: { 'li.task-list-item': row, 'input, a, button, select, textarea': {} } });
+  assert.equal(tap(checkbox), false);
+  const link = fakeEl({ matches: { 'li.task-list-item': row, 'a.internal-link': null, 'input, a, button, select, textarea': {} } });
+  assert.equal(tap(link), false);
+  assert.equal(shown.length, 1);
+});
+
+test('tap: an eye opens the popover instead of jumping; editing view\'s own lines are left to the cursor', () => {
+  const { shown, tap } = tapSetup(DAY);
+  const row = fakeEl({ path: DAY });
+  const eye = fakeEl({ matches: { 'li.task-list-item': row } });
+  eye.href = 'Background#^room';
+  eye.matches['a.internal-link'] = eye;
+  assert.equal(tap(eye), true);
+  assert.deepEqual(shown[0], { anchor: row, id: 'room', row: null });
+
+  const editorLine = fakeEl({ path: DAY });
+  const typed = fakeEl({ matches: { 'li.task-list-item': editorLine, '.cm-editor': {} } });
+  assert.equal(tap(typed), false);
+  assert.equal(shown.length, 1);
+});
+
+test('tap: in editing view the eye reads its line from the editor, and its press is held back', () => {
+  const { helper, shown, tap } = tapSetup(DAY);
+  const line = '- [ ] Clean room, sort clothes [[Background#^room|👁]]';
+  const span = fakeEl();
+  span.textContent = '👁';
+  span.matches['.cm-editor .cm-hmd-internal-link'] = span;
+  span.matches['.cm-editor'] = {};
+  helper.markdownViewContaining = () => ({ file: { path: DAY }, editor: { cm: { posAtDOM: () => 7, state: { doc: { lineAt: () => ({ text: line }) } } } } });
+  assert.equal(tap(span), true);
+  assert.deepEqual(shown, [{ anchor: span, id: 'room', row: null }]);
+  const press = { target: span, held: false, preventDefault() { this.held = true; }, stopPropagation() {} };
+  helper.onTapPress(press);
+  assert.equal(press.held, true);
+  const word = fakeEl({ matches: { '.cm-editor': {} } });       // any other word in the editor: untouched
+  const other = { target: word, held: false, preventDefault() { this.held = true; }, stopPropagation() {} };
+  helper.onTapPress(other);
+  assert.equal(other.held, false);
 });

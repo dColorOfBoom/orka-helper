@@ -1,4 +1,4 @@
-/* ORKA Helper: the Pomodoro and Progress panels and the status-bar timer.
+/* ORKA Helper: the timer and Progress panels, the status-bar timer, the ORKA pane and the to-do popover.
    Plain Obsidian variables back every ORKA one, so the panels look right under any theme;
    the ORKA theme carries the same rules. */
 
@@ -54,3 +54,25 @@
 .status-bar-item.orka-pomodoro { cursor: pointer; font-variant-numeric: tabular-nums; }
 .status-bar-item.orka-pomodoro.is-running { color: var(--vl-coral-ink, var(--color-red)); }
 .status-bar-item.orka-pomodoro.is-running.is-break { color: var(--vl-teal, var(--color-green)); }
+
+/* The ORKA pane (phone and iPad): the calendar, Jump to and the focus timer, one under the other */
+.orka-side { display: flex; flex-direction: column; padding-bottom: 16px; }
+.orka-side-section + .orka-side-section { border-top: 1px solid var(--vl-hair, var(--background-modifier-border)); }
+.orka-side-section.is-jump { padding: 10px 12px; }
+.orka-side-label { font: 700 0.68rem/1.3 var(--vl-font-ui, var(--font-interface)); letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
+.orka-jump { display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow-y: auto; }
+.orka-jump .orka-jump-item { display: block; width: 100%; height: auto; min-height: 36px; padding: 7px 8px; text-align: left; white-space: normal; border: none; border-radius: 6px; box-shadow: none; background: none; cursor: pointer; font: 600 0.9rem/1.3 var(--vl-font-ui, var(--font-interface)); color: var(--text-normal); }
+.orka-jump .orka-jump-item[data-depth="1"] { padding-left: 22px; font-weight: 500; color: var(--text-muted); }
+.orka-jump .orka-jump-item[data-depth="2"] { padding-left: 36px; font-weight: 500; font-size: 0.85rem; color: var(--text-muted); }
+.orka-jump .orka-jump-item:active { background: var(--background-modifier-hover); }
+.orka-jump-empty { padding: 4px 8px; font-size: 0.82rem; color: var(--text-muted); }
+
+/* The to-do popover (a tap on a to-do or its eye, phone and iPad): the background, then where to go */
+.orka-pop { padding: 10px 12px; border-radius: 10px; font: 500 0.88rem/1.45 var(--vl-font-ui, var(--font-interface)); color: var(--text-normal); background: var(--vl-panel, var(--background-primary)); border: 1px solid var(--vl-hair, var(--background-modifier-border)); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); }
+.orka-pop-text.is-link { cursor: pointer; }
+.orka-pop-text.is-link::after { content: " ›"; color: var(--text-faint); }
+.orka-pop-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.orka-pop-actions:empty { display: none; }
+.orka-pop .orka-pop-action { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px; box-shadow: none; cursor: pointer; font: 650 0.8rem/1 var(--vl-font-ui, var(--font-interface)); color: var(--text-normal); background: var(--vl-page, var(--background-primary)); border: 1px solid var(--vl-hair, var(--background-modifier-border)); }
+.orka-pop-icon { display: inline-flex; color: var(--text-muted); }
+.orka-pop-icon svg { width: 15px; height: 15px; }

@@ -20,8 +20,16 @@
  * 5. Home. Clicking a panel title opens its note; "+" on a panel adds a to-do there. A ```orka-buttons
  *    block draws buttons ("Label = command-id, command-id") and an inbox box ("capture: path#Section").
  *
- * 6. Calendar and Focus (Pomodoro + day/month/year progress) in the right pane; the Pomodoro also sits in the
- *    status bar. Quick add (command), "Move to DELETE ME" (file menu).
+ * 6. Calendar, focus timer and Progress as separate right-pane panels on a PC; on a phone or iPad one "ORKA" pane
+ *    stacks the calendar, Jump to (the open note's headings) and the timer. The timer also sits in the status bar.
+ *    Which panels a device has opened once is kept in that device's local storage, not in the synced data.json.
+ *    Quick add (command), "Move to DELETE ME" (file menu).
+ *
+ * 7. Touch (phone and iPad). Tapping a to-do's row or its eye shows a small popover: the Background entry, and
+ *    links to the to-do's note and to the entry. The checkbox and other links behave as before.
+ *
+ * 8. Today stays single. After Start today or the rollover, and when today's note changes while nobody is typing
+ *    in it (a sync merge from a second device), exact duplicate open to-dos under "## Today" are removed.
  *
  * Every write to a to-do checks, inside the write itself, that the line still holds the to-do that was
  * clicked. Line numbers from Dataview or from an earlier draw can be stale; the text decides. Moves add the
@@ -52,6 +60,10 @@ const CALENDAR_VIEW = 'orka-calendar';
 const PHASE_NAMES = { focus: 'Focus', break: 'Break', long: 'Long break' };
 const POMODORO_VIEW = 'orka-focus'; // its first name; kept so a panel already placed stays where it is
 const PROGRESS_VIEW = 'orka-progress';
+const ORKA_VIEW = 'orka-side';      // phone and iPad: calendar, Jump to and the timer in one pane
+const OPENED_KEY = 'orka-helper-opened'; // this device's local storage: which panels it has opened once
+const LEGACY_SHOWN_KEYS = ['calendarShown', 'focusShown', 'progressShown']; // the same, from when it synced in data.json
+const DEDUPE_QUIET_MS = 1500;       // after today's note changes, wait this long for more changes before tidying it
 
 // [character between the brackets, menu label, Lucide icon, colour of the icon (a theme variable)]
 const STATUSES = [
@@ -79,7 +91,7 @@ const TASK_LINE = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)(.)(\]\s?)(.*)$/;
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 // Defaults for the plugin's saved data (data.json).
-const DEFAULT_SETTINGS = { calendarShown: false, focusShown: false, progressShown: false, chime: 'two-note', muted: false, focusMinutes: 25, classic: false };
+const DEFAULT_SETTINGS = { chime: 'two-note', muted: false, focusMinutes: 25, classic: false };
 
 // ======================= pure functions (tested in test/main.test.js) =======================
 
@@ -322,6 +334,7 @@ function settingsFrom(saved) {
   const settings = Object.assign({}, DEFAULT_SETTINGS);
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return settings;
   Object.assign(settings, saved);
+  for (const key of LEGACY_SHOWN_KEYS) delete settings[key]; // now per device, in local storage
   for (const key of Object.keys(DEFAULT_SETTINGS)) {
     if (typeof settings[key] !== typeof DEFAULT_SETTINGS[key]) settings[key] = DEFAULT_SETTINGS[key];
   }
@@ -471,6 +484,63 @@ function plainBackground(line) {
   return renderedText(body.replace(/\*\*/g, '')).replace(/\s+/g, ' ').trim();
 }
 
+/** The background id an eye link points at ("Background#^id", or the old "Dots#^id"), or null. */
+function eyeIdOf(href) {
+  const m = new RegExp(`^(?:${BACKGROUND_NAMES.join('|')})#\\^([\\w-]+)$`).exec(href || '');
+  return m ? m[1] : null;
+}
+
+// ---------- today stays single ----------
+
+/** Removes exact duplicate open to-dos ("- [ ] …", same line and same sub-lines) from "## Today", keeping the
+ *  first. Done, half-done and other to-dos, the template's empty "- [ ] " and everything else stay.
+ *  Returns { lines, removed }. */
+function dedupeTodaySection(lines, heading = SECTION.today) {
+  const range = sectionRange(lines, heading);
+  if (!range) return { lines, removed: 0 };
+  const [from, to] = range;
+  const seen = new Set();
+  const kept = [];
+  let removed = 0;
+  let i = from;
+  while (i < to) {
+    const parts = TASK_LINE.exec(lines[i]);
+    const topLevel = parts && splitQuote(lines[i]).depth === 0 && /^[-*+]\s/.test(lines[i]);
+    if (!topLevel) { kept.push(lines[i]); i += 1; continue; }
+    const length = Math.min(taskBlock(lines, i).length, to - i);
+    const unit = lines.slice(i, i + length);
+    const open = parts[2] === ' ' && parts[4].trim() !== '';
+    const key = unit.map((line) => line.trimEnd()).join('\n');
+    if (open && seen.has(key)) removed += 1;
+    else { if (open) seen.add(key); kept.push(...unit); }
+    i += length;
+  }
+  if (removed === 0) return { lines, removed };
+  return { lines: lines.slice(0, from).concat(kept, lines.slice(to)), removed };
+}
+
+// ---------- the ORKA pane ----------
+
+/** A note's headings (from Obsidian's metadata cache) as Jump to shows them: levels 1–3, plain words, with the
+ *  line each one sits on. */
+function jumpTargets(headings) {
+  return (headings || [])
+    .filter((h) => h && h.level >= 1 && h.level <= 3 && h.position)
+    .map((h) => ({ text: renderedText(h.heading || '').replace(/\s+/g, ' ').trim(), level: h.level, line: h.position.start.line }))
+    .filter((h) => h.text !== '');
+}
+
+/** Which panels this device has opened once, from local storage (an object, or its JSON text). Anything
+ *  unreadable counts as none, so the panels simply open once more. */
+function readOpened(raw) {
+  let value = raw;
+  if (typeof value === 'string') { try { value = JSON.parse(value); } catch (error) { value = null; } }
+  const opened = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return opened;
+  for (const [key, flag] of Object.entries(value)) if (flag === true) opened[key] = true;
+  return opened;
+}
+
 /** Fills a daily-note template the way Obsidian's daily notes do: {{date}}, {{date:FORMAT}}, {{title}}, {{time}}. */
 function fillTemplate(text, day, title, now) {
   return text
@@ -493,9 +563,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // ======================= the plugin =======================
 
 class VaultLookHelper extends Plugin {
+  timerBlocks = new Set(); // every drawn timer card (the Focus panel, the ORKA pane)
+  opened = {};             // which panels this device has opened once (filled from local storage in onload)
+
   async onload() {
     this.headingShapes = new Map(); // note path -> its heading levels in order, e.g. "12233"
     this.settingsData = await this.loadSettings();
+    this.opened = this.loadOpened();
 
     // A mistake in here must never stop a note from drawing, so every entry point is guarded.
     this.registerMarkdownPostProcessor((el, ctx) => {
@@ -514,6 +588,12 @@ class VaultLookHelper extends Plugin {
     const listen = (doc) => {
       this.registerDomEvent(doc, 'contextmenu', (event) => this.guard('menu', () => this.openTaskMenu(event)));
       this.registerDomEvent(doc, 'mouseover', (event) => this.guard('eye', () => this.onEyeOver(event)), { capture: true });
+      if (Platform.isMobile) {
+        // Touch: a tap on a to-do's row or eye shows the popover. Held at the press too, so neither the editor
+        // nor Obsidian's link handling acts on an eye first.
+        this.registerDomEvent(doc, 'mousedown', (event) => this.guard('tap', () => this.onTapPress(event)), { capture: true });
+        this.registerDomEvent(doc, 'click', (event) => this.guard('tap', () => this.onTap(event)), { capture: true });
+      }
     };
     listen(activeDocument);
     this.registerEvent(this.app.workspace.on('window-open', (win) => listen(win.doc)));
@@ -525,23 +605,33 @@ class VaultLookHelper extends Plugin {
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => this.guard('file menu', () => this.addDeleteMeItem(menu, file))));
 
     this.addCommand({ id: 'quick-add', name: 'Quick add a to-do', icon: 'list-plus', callback: () => this.openQuickAdd('today') });
-    this.addCommand({ id: 'open-calendar', name: 'Open the calendar', icon: 'calendar', callback: () => this.showCalendar(true) });
-    this.addCommand({ id: 'open-focus', name: 'Open the focus timer', icon: 'timer', callback: () => this.showPaneView(POMODORO_VIEW, 'focusShown', true) });
-    this.addCommand({ id: 'open-progress', name: 'Open the Progress panel (day, month, year)', icon: 'gauge', callback: () => this.showPaneView(PROGRESS_VIEW, 'progressShown', true) });
+    // On a phone or iPad the calendar and the timer live in the one ORKA pane, and there is no Progress panel.
+    const pane = (type) => () => this.guard('panel', () => this.openPaneView(Platform.isMobile ? ORKA_VIEW : type, true));
+    this.addCommand({ id: 'open-calendar', name: 'Open the calendar', icon: 'calendar', callback: pane(CALENDAR_VIEW) });
+    this.addCommand({ id: 'open-focus', name: 'Open the focus timer', icon: 'timer', callback: pane(POMODORO_VIEW) });
+    if (Platform.isMobile) this.addCommand({ id: 'open-orka-pane', name: 'Open the ORKA pane (calendar, jump to, timer)', icon: 'panel-right', callback: pane(ORKA_VIEW) });
+    else this.addCommand({ id: 'open-progress', name: 'Open the Progress panel (day, month, year)', icon: 'gauge', callback: pane(PROGRESS_VIEW) });
+    this.addCommand({ id: 'dedupe-today', name: 'Remove duplicate to-dos from Today', icon: 'copy-minus', callback: () => this.guard('Remove duplicates', () => this.dedupeToday()) });
     this.addCommand({ id: 'pomodoro-toggle', name: 'Focus timer: start or pause', icon: 'timer', callback: () => this.pomodoroToggle() });
     this.addCommand({ id: 'pomodoro-reset', name: 'Focus timer: reset', icon: 'timer-reset', callback: () => this.pomodoroReset() });
 
     this.registerView(CALENDAR_VIEW, (leaf) => new CalendarView(leaf, this));
     this.registerView(POMODORO_VIEW, (leaf) => new PomodoroView(leaf, this));
     this.registerView(PROGRESS_VIEW, (leaf) => new ProgressView(leaf, this));
+    this.registerView(ORKA_VIEW, (leaf) => new OrkaPaneView(leaf, this));
     this.app.workspace.onLayoutReady(() => {
       this.guard('calendar', () => this.showPanesAtFirstStart());
+      // A sync merge from a second device can double Today; tidy it once the note has settled.
+      this.registerEvent(this.app.vault.on('modify', (file) => this.guard('dedupe', () => this.onNoteChanged(file))));
     });
+    if (this.hadLegacyKeys) await this.saveData(this.settingsData); // drop the old synced panel flags once
 
     this.setupPomodoro();
   }
 
   onunload() {
+    this.closePopover();
+    if (this.dedupeTimer) clearTimeout(this.dedupeTimer);
     if (this.audio && this.audio.state !== 'closed') this.audio.close().catch(() => {});
   }
 
@@ -549,6 +639,7 @@ class VaultLookHelper extends Plugin {
   async loadSettings() {
     let saved = null;
     try { saved = await this.loadData(); } catch (error) { console.error('ORKA Helper: saved settings unreadable, using the defaults', error); }
+    this.hadLegacyKeys = Boolean(saved && typeof saved === 'object' && LEGACY_SHOWN_KEYS.some((key) => key in saved));
     return settingsFrom(saved);
   }
 
@@ -564,7 +655,7 @@ class VaultLookHelper extends Plugin {
   /** Drawing jobs fail quietly (console only), so a broken note never floods the screen with notices. */
   report(what, error) {
     console.error(`ORKA Helper: ${what}`, error);
-    const drawing = ['section', 'overdue', 'home', 'redraw', 'eye', 'buttons', 'calendar'];
+    const drawing = ['section', 'overdue', 'home', 'redraw', 'eye', 'buttons', 'calendar', 'tap', 'dedupe', 'jump'];
     if (!drawing.includes(what)) new Notice(`ORKA Helper: ${what} didn't work. Details are in the console.`);
   }
 
@@ -962,14 +1053,13 @@ class VaultLookHelper extends Plugin {
 
   /** Hovering an eye shows its entry in a small note; Obsidian's large page preview is held back for eyes only. */
   onEyeOver(event) {
-    if (Platform.isMobile) return; // a tap opens the entry; a hover note would only get in the way
+    if (Platform.isMobile) return; // touch has its own popover (onTap)
     const target = event.target;
     if (!target || typeof target.closest !== 'function') return;
     const link = target.closest('a.internal-link');
     if (!link) return;
-    const href = link.getAttribute('data-href') || '';
-    const m = new RegExp(`^(?:${BACKGROUND_NAMES.join('|')})#\\^([\\w-]+)$`).exec(href);
-    if (!m) return;
+    const id = eyeIdOf(link.getAttribute('data-href'));
+    if (!id) return;
     event.stopPropagation();
     if (link.dataset.orkaTip === 'on') return;
     link.dataset.orkaTip = 'on';
@@ -987,13 +1077,156 @@ class VaultLookHelper extends Plugin {
     const close = () => { tip.remove(); delete link.dataset.orkaTip; link.removeEventListener('mouseleave', close); };
     link.addEventListener('mouseleave', close);
     setTimeout(close, 15000); // in case the link is redrawn away before the pointer leaves it
-    const note = this.fileAt(BACKGROUND_PATH) || this.app.metadataCache.getFirstLinkpathDest(href.split('#')[0], '');
-    if (!note) { tip.setText('No Background note.'); return; }
-    this.app.vault.cachedRead(note).then((content) => {
-      const line = content.split('\n').find((l) => new RegExp(`\\s\\^${m[1]}\\s*$`).test(l));
-      tip.setText(line ? plainBackground(line) : 'This background entry is missing.');
-      place();
+    this.backgroundText(id).then((text) => { tip.setText(text); place(); });
+  }
+
+  /** An entry's words for the hover note and the popover, or a line saying why there are none. */
+  async backgroundText(id) {
+    const note = this.fileAt(BACKGROUND_PATH);
+    if (!note) return 'No Background note.';
+    const content = await this.app.vault.cachedRead(note);
+    const line = content.split('\n').find((l) => new RegExp(`\\s\\^${id}\\s*$`).test(l));
+    return line ? plainBackground(line) : 'This background entry is missing.';
+  }
+
+  // ---------- 7. touch: the to-do popover ----------
+
+  /** The press on an eye is held back, so the editor doesn't move the cursor and Obsidian doesn't open the link. */
+  onTapPress(event) {
+    const target = event.target;
+    if (!target || typeof target.closest !== 'function' || target.closest('.orka-pop')) return;
+    if (this.eyeAt(target)) { event.preventDefault(); event.stopPropagation(); }
+  }
+
+  /** A tap on an eye, or on a to-do's row in reading view or a Dataview list, shows the popover. A row only does
+   *  when there is something to show: a background, or a note the to-do lives in that isn't this one. */
+  onTap(event) {
+    const target = event.target;
+    if (!target || typeof target.closest !== 'function' || target.closest('.orka-pop')) return;
+    const eye = this.eyeAt(target);
+    const listItem = target.closest('li.task-list-item');
+    // Editing view's own lines (not a Dataview list inside it): a tap places the cursor, so only the eye counts there.
+    const inEditor = Boolean(target.closest('.cm-editor')) && !target.closest('.block-language-dataview');
+    const row = listItem && !inEditor ? listItem : null;
+    if (!eye) {
+      if (!row || target.closest('input, a, button, select, textarea')) return; // the checkbox and links work as before
+    }
+    const id = eye ? eye.id : this.ownEyeId(row);
+    const elsewhere = Boolean(row) && this.isFromAnotherNote(row);
+    if (!id && !elsewhere) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.showTaskPopover({ anchor: row || eye.el, id, row: elsewhere ? row : null });
+  }
+
+  /** { id, el } when `target` is a background eye: a drawn link (reading view, Dataview) or one in editing view. */
+  eyeAt(target) {
+    const link = target.closest('a.internal-link');
+    if (link) {
+      const id = eyeIdOf(link.getAttribute('data-href'));
+      return id ? { id, el: link } : null;
+    }
+    // Editing view draws a link without its target, so read the line under it from the editor.
+    const span = target.closest('.cm-editor .cm-hmd-internal-link');
+    if (!span || !(span.textContent || '').includes(EYE)) return null;
+    const view = this.markdownViewContaining(span);
+    const cm = view && view.editor && view.editor.cm;
+    if (!cm || typeof cm.posAtDOM !== 'function') return null;
+    const id = backgroundIdOf(cm.state.doc.lineAt(cm.posAtDOM(span)).text);
+    return id ? { id, el: span } : null;
+  }
+
+  /** The background id of the eye on this to-do's own line (not one on a sub-item), or null. */
+  ownEyeId(listItem) {
+    for (const link of listItem.querySelectorAll('a.internal-link')) {
+      if (link.closest('li') !== listItem) continue;
+      const id = eyeIdOf(link.getAttribute('data-href'));
+      if (id) return id;
+    }
+    return null;
+  }
+
+  /** True when the to-do is drawn from another note: a Dataview list (Home), or an embed. */
+  isFromAnotherNote(listItem) {
+    const view = this.markdownViewContaining(listItem);
+    const here = view && view.file ? view.file.path : null;
+    return !listItem.dataset.vlPath || listItem.dataset.vlPath !== here;
+  }
+
+  markdownViewContaining(el) {
+    let found = null;
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      if (!found && leaf.view instanceof MarkdownView && leaf.view.containerEl.contains(el)) found = leaf.view;
     });
+    return found;
+  }
+
+  /** A small box under the to-do: its background (when it has one; tap the words to open the entry in the
+   *  Background note), then Go to note (when it lives elsewhere). A tap outside it, or a scroll, closes it. */
+  showTaskPopover({ anchor, id, row }) {
+    this.closePopover();
+    const doc = anchor.ownerDocument;
+    const pop = doc.body.createDiv({ cls: 'orka-pop' });
+    Object.assign(pop.style, { position: 'fixed', zIndex: '9999' }); // the look is in styles.css
+    const text = pop.createDiv({ cls: 'orka-pop-text', text: id ? '…' : 'No background for this to-do.' });
+    if (id) {
+      text.addClass('is-link');
+      text.setAttr('role', 'link');
+      text.setAttr('aria-label', 'Open in Background');
+      text.addEventListener('click', (event) => {
+        event.preventDefault();
+        this.closePopover();
+        this.guard('Open in Background', () => this.app.workspace.openLinkText(`${BACKGROUND_NAMES[0]}#^${id}`, ''));
+      });
+    }
+    const actions = pop.createDiv({ cls: 'orka-pop-actions' });
+    const action = (label, icon, fn) => {
+      const button = actions.createEl('button', { cls: 'orka-pop-action' });
+      if (typeof setIcon === 'function') setIcon(button.createSpan({ cls: 'orka-pop-icon' }), icon);
+      button.createSpan({ text: label });
+      button.addEventListener('click', (event) => { event.preventDefault(); this.closePopover(); this.guard(label, fn); });
+    };
+    if (row) action('Go to note', 'file-text', () => this.goToTask(row));
+
+    const place = () => {
+      const box = anchor.getBoundingClientRect();
+      const width = doc.documentElement.clientWidth;
+      const height = doc.documentElement.clientHeight;
+      pop.style.maxWidth = `${Math.min(340, width - 24)}px`;
+      pop.style.left = `${Math.max(12, Math.min(box.left, width - pop.offsetWidth - 12))}px`;
+      const below = box.bottom + 6;
+      pop.style.top = `${below + pop.offsetHeight <= height - 12 ? below : Math.max(12, box.top - pop.offsetHeight - 6)}px`;
+    };
+    place();
+    if (id) this.backgroundText(id).then((words) => { if (pop.isConnected) { text.setText(words); place(); } });
+
+    const outside = (event) => { if (!pop.contains(event.target)) this.closePopover(); };
+    const scrolled = (event) => { if (!pop.contains(event.target)) this.closePopover(); };
+    // Listened for after this tap has finished, so the tap that opened it doesn't close it.
+    const timer = setTimeout(() => {
+      doc.addEventListener('pointerdown', outside, true);
+      doc.addEventListener('scroll', scrolled, true);
+    }, 0);
+    this.popover = { el: pop, close: () => {
+      clearTimeout(timer);
+      doc.removeEventListener('pointerdown', outside, true);
+      doc.removeEventListener('scroll', scrolled, true);
+      pop.remove();
+    } };
+  }
+
+  closePopover() {
+    if (!this.popover) return;
+    const { close } = this.popover;
+    this.popover = null;
+    close();
+  }
+
+  /** Opens the note a to-do lives in, at its line. */
+  async goToTask(listItem) {
+    const place = await this.findTaskLine(listItem);
+    if (!place) { new Notice('ORKA Helper: could not tell which note this to-do is in.'); return; }
+    await this.app.workspace.getLeaf(false).openFile(place.file, { eState: { line: place.line } });
   }
 
   // ---------- 4. dates ----------
@@ -1129,6 +1362,7 @@ class VaultLookHelper extends Plugin {
       this.app.commands.executeCommandById(id);
       if (i < commands.length - 1) await sleep(BUTTON_STEP_PAUSE_MS);
     }
+    if (commands.some((id) => id === 'daily-notes' || id === ROLLOVER_COMMAND)) await this.dedupeTodayWhenSettled();
   }
 
   // ---------- quick add ----------
@@ -1251,37 +1485,104 @@ class VaultLookHelper extends Plugin {
     await this.app.workspace.getLeaf(false).openFile(file);
   }
 
-  // ---------- right-pane views (calendar, focus) ----------
+  // ---------- today stays single ----------
 
-  showCalendar(always) { return this.showPaneView(CALENDAR_VIEW, 'calendarShown', always); }
-
-  /** Opens a view in the right pane on command, and remembers it was shown. */
-  async showPaneView(type, flag, always) {
-    if (await this.openPaneView(type, flag, always)) await this.saveData(this.settingsData);
+  /** After Start today or the rollover: once today's note exists and has stopped changing, remove duplicates. */
+  async dedupeTodayWhenSettled() {
+    const path = this.dailyPath(this.moment());
+    let file = this.fileAt(path);
+    for (let waited = 0; !file && waited < NEW_NOTE_WAIT_MAX_MS; waited += 200) { await sleep(200); file = this.fileAt(path); }
+    if (!file) return;
+    await this.waitUntilQuiet(file);
+    await this.dedupeToday();
   }
 
-  /** At first start, each panel opens once by itself (if you close it, it stays closed); one save for all three. */
-  async showPanesAtFirstStart() {
-    let changed = false;
-    for (const [type, flag] of [[CALENDAR_VIEW, 'calendarShown'], [POMODORO_VIEW, 'focusShown'], [PROGRESS_VIEW, 'progressShown']]) {
-      try { if (await this.openPaneView(type, flag, false)) changed = true; } catch (error) { this.report('calendar', error); }
+  /** Today's note changed. Unless someone is typing in it (an editor shows it), tidy it once it settles. */
+  onNoteChanged(file) {
+    if (!(file instanceof TFile) || file.path !== this.dailyPath(this.moment())) return;
+    if (this.isBeingEdited(file)) return;
+    if (this.dedupeTimer) clearTimeout(this.dedupeTimer);
+    this.dedupeTimer = setTimeout(() => { this.dedupeTimer = null; this.guard('dedupe', () => this.dedupeToday()); }, DEDUPE_QUIET_MS);
+  }
+
+  /** True while the note is open in editing view (Live Preview or source) anywhere: a write could fight typing. */
+  isBeingEdited(file) {
+    let editing = false;
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      const view = leaf.view;
+      if (view instanceof MarkdownView && view.file && view.file.path === file.path && view.getMode() === 'source') editing = true;
+    });
+    return editing;
+  }
+
+  /** Removes exact duplicate open to-dos from Today in today's note. Returns how many went. */
+  async dedupeToday() {
+    const file = this.fileAt(this.dailyPath(this.moment()));
+    if (!file) return 0;
+    let removed = 0;
+    await this.app.vault.process(file, (text) => {
+      const result = dedupeTodaySection(text.split('\n'));
+      removed = result.removed;
+      return removed > 0 ? result.lines.join('\n') : text;
+    });
+    if (removed > 0) new Notice(`Today: removed ${removed} duplicate to-do${removed === 1 ? '' : 's'}.`);
+    return removed;
+  }
+
+  // ---------- right-pane views (calendar, focus, progress; the ORKA pane on a phone or iPad) ----------
+
+  /** Which panels this device has opened once. Kept in this device's local storage (never synced), so a second
+   *  device still opens them on its own first start. */
+  loadOpened() {
+    try {
+      if (typeof this.app.loadLocalStorage === 'function') return readOpened(this.app.loadLocalStorage(OPENED_KEY));
+      return readOpened(window.localStorage.getItem(`${this.app.appId || 'vault'}-${OPENED_KEY}`));
+    } catch (error) {
+      console.error('ORKA Helper: local storage unreadable', error);
+      return {};
     }
-    if (changed) await this.saveData(this.settingsData);
   }
 
-  /** Opens a view in the right pane unless it is open (or, when not `always`, was shown before).
-   *  Returns true when it set the "shown" flag, which the caller saves. */
-  async openPaneView(type, flag, always) {
+  markOpened(type) {
+    if (this.opened[type]) return;
+    this.opened[type] = true;
+    try {
+      if (typeof this.app.saveLocalStorage === 'function') this.app.saveLocalStorage(OPENED_KEY, this.opened);
+      else window.localStorage.setItem(`${this.app.appId || 'vault'}-${OPENED_KEY}`, JSON.stringify(this.opened));
+    } catch (error) {
+      console.error('ORKA Helper: local storage not writable', error);
+    }
+  }
+
+  /** At a device's first start, each panel opens once by itself (close it and it stays closed). A PC gets the
+   *  calendar, the focus timer and Progress; a phone or iPad gets the one ORKA pane instead. */
+  async showPanesAtFirstStart() {
+    const types = Platform.isMobile ? [ORKA_VIEW] : [CALENDAR_VIEW, POMODORO_VIEW, PROGRESS_VIEW];
+    for (const type of types) {
+      try {
+        const openedNow = await this.openPaneView(type, false);
+        // The ORKA pane replaces any separate panels this phone or iPad already had.
+        if (openedNow && type === ORKA_VIEW) {
+          for (const old of [CALENDAR_VIEW, POMODORO_VIEW, PROGRESS_VIEW]) this.app.workspace.getLeavesOfType(old).forEach((leaf) => leaf.detach());
+        }
+      } catch (error) { this.report('calendar', error); }
+    }
+  }
+
+  /** Opens a view in the right pane unless it is open (or, when not `always`, this device opened it before).
+   *  Returns true when it opened a new one. */
+  async openPaneView(type, always) {
     const open = this.app.workspace.getLeavesOfType(type);
     if (open.length > 0) {
+      this.markOpened(type); // open already counts: closing it later keeps it closed
       if (always) this.app.workspace.revealLeaf(open[0]);
       return false;
     }
-    if (!always && this.settingsData[flag]) return false;
+    if (!always && this.opened[type]) return false;
     const leaf = this.app.workspace.getRightLeaf(false);
     if (!leaf) return false;
     await leaf.setViewState({ type, active: false });
-    this.settingsData[flag] = true;
+    this.markOpened(type);
     if (always) this.app.workspace.revealLeaf(leaf);
     return true;
   }
@@ -1371,8 +1672,8 @@ class VaultLookHelper extends Plugin {
     this.pomoEl.setText(`${mark} ${m}:${s} ${PHASE_NAMES[this.pomo.mode].toLowerCase()}`);
     this.pomoEl.toggleClass('is-running', running);
     this.pomoEl.toggleClass('is-break', this.pomo.mode !== 'focus');
-    // The Focus panel shows the same timer.
-    this.app.workspace.getLeavesOfType(POMODORO_VIEW).forEach((leaf) => { if (leaf.view && leaf.view.drawTimer) leaf.view.drawTimer(); });
+    // The Focus panel and the ORKA pane show the same timer.
+    this.timerBlocks.forEach((block) => block.drawTimer());
   }
 
   /** When a session ends: a soft chime (unless muted), a slow glow on the timer, a notice, and a desktop
@@ -1380,7 +1681,7 @@ class VaultLookHelper extends Plugin {
   pomodoroAlert(message) {
     new Notice(message, 10000);
     if (!this.settingsData.muted) this.chime(this.settingsData.chime);
-    const glowing = [this.pomoEl].concat(this.app.workspace.getLeavesOfType(POMODORO_VIEW).map((leaf) => leaf.view && leaf.view.cardEl));
+    const glowing = [this.pomoEl].concat(Array.from(this.timerBlocks, (block) => block.cardEl));
     glowing.filter(Boolean).forEach((el) => {
       el.removeClass('is-ringing');
       void el.offsetWidth; // restart the animation
@@ -1511,32 +1812,35 @@ function fromIsoDate(text) {
 
 // ======================= the calendar (right pane) =======================
 
-class CalendarView extends ItemView {
-  constructor(leaf, plugin) { super(leaf); this.plugin = plugin; this.shown = new Date(); this.shown.setDate(1); this.drawnFor = ''; }
-  getViewType() { return CALENDAR_VIEW; }
-  getDisplayText() { return 'Calendar'; }
-  getIcon() { return 'calendar'; }
-
-  async onOpen() {
+/** The calendar, drawn into any element. `owner` (a view) holds its events and timers, so they end with it. */
+class CalendarBlock {
+  constructor(plugin, el, owner) {
+    this.plugin = plugin;
+    this.app = plugin.app;
+    this.el = el;
+    this.shown = new Date();
+    this.shown.setDate(1);
+    this.drawnFor = '';
     // Many files can change at once (a sync, a folder move): redraw once, and only for daily notes.
     let pending = null;
     const redraw = (file, oldPath) => {
-      const folder = this.plugin.dailySettings().folder;
+      const folder = plugin.dailySettings().folder;
       const touches = (path) => typeof path === 'string' && (!folder || path.startsWith(folder + '/'));
       if (!touches(file && file.path) && !touches(oldPath)) return;
       if (pending) clearTimeout(pending);
       pending = setTimeout(() => { pending = null; this.draw(); }, 300);
     };
-    this.registerEvent(this.app.vault.on('create', redraw));
-    this.registerEvent(this.app.vault.on('delete', redraw));
-    this.registerEvent(this.app.vault.on('rename', redraw));
+    owner.registerEvent(this.app.vault.on('create', redraw));
+    owner.registerEvent(this.app.vault.on('delete', redraw));
+    owner.registerEvent(this.app.vault.on('rename', redraw));
+    owner.register(() => { if (pending) clearTimeout(pending); });
     // Past midnight, today moves.
-    this.registerInterval(window.setInterval(() => { if (this.drawnFor !== isoDate(new Date())) this.draw(); }, 60000));
+    owner.registerInterval(window.setInterval(() => { if (this.drawnFor !== isoDate(new Date())) this.draw(); }, 60000));
     this.draw();
   }
 
   draw() {
-    const el = this.contentEl;
+    const el = this.el;
     el.empty();
     el.addClass('orka-calendar');
     const today = new Date();
@@ -1567,6 +1871,14 @@ class CalendarView extends ItemView {
   }
 }
 
+class CalendarView extends ItemView {
+  constructor(leaf, plugin) { super(leaf); this.plugin = plugin; }
+  getViewType() { return CALENDAR_VIEW; }
+  getDisplayText() { return 'Calendar'; }
+  getIcon() { return 'calendar'; }
+  async onOpen() { this.contentEl.empty(); this.block = new CalendarBlock(this.plugin, this.contentEl, this); }
+}
+
 // ======================= the Focus panel (right pane): Pomodoro and progress =======================
 
 /** How much of the day, the month and the year has passed, each 0–1 (Aurora's Progress widget did the same). */
@@ -1581,15 +1893,12 @@ function periodProgress(now) {
   };
 }
 
-class PomodoroView extends ItemView {
-  constructor(leaf, plugin) { super(leaf); this.plugin = plugin; }
-  getViewType() { return POMODORO_VIEW; }
-  getDisplayText() { return 'Focus timer'; }
-  getIcon() { return 'timer'; }
-
-  async onOpen() {
-    const el = this.contentEl;
-    el.empty();
+/** The focus timer card, drawn into any element. It joins the plugin's timer blocks (redrawn every second, made
+ *  to glow when a session ends) and leaves them when `owner` (a view) closes. */
+class TimerBlock {
+  constructor(plugin, el, owner) {
+    this.plugin = plugin;
+    this.el = el;
     el.addClass('orka-focus');
     const card = el.createDiv({ cls: 'orka-focus-card orka-focus-timer' });
     this.cardEl = card;
@@ -1624,6 +1933,8 @@ class PomodoroView extends ItemView {
     this.muteBtn.addEventListener('click', () => this.plugin.guard('mute', async () => { await this.plugin.toggleMute(); this.drawMute(); }));
     this.drawMute();
     this.drawTimer();
+    plugin.timerBlocks.add(this);
+    owner.register(() => plugin.timerBlocks.delete(this));
   }
 
   drawMute() {
@@ -1641,8 +1952,8 @@ class PomodoroView extends ItemView {
     this.modeEl.setText(PHASE_NAMES[state.mode]);
     this.barFill.style.width = `${Math.round(state.done * 100)}%`;
     this.startBtn.setText(state.running ? 'Pause' : 'Start');
-    this.contentEl.toggleClass('is-running', state.running);
-    this.contentEl.toggleClass('is-break', state.mode !== 'focus');
+    this.el.toggleClass('is-running', state.running);
+    this.el.toggleClass('is-break', state.mode !== 'focus');
     // Length and rounds can only change while the timer is stopped.
     for (const button of [this.minusBtn, this.plusBtn, this.classicBtn]) button.disabled = state.running;
     this.classicBtn.toggleClass('is-on', state.classic);
@@ -1655,6 +1966,14 @@ class PomodoroView extends ItemView {
       dot.toggleClass('is-now', index + 1 === state.round && state.mode === 'focus');
     });
   }
+}
+
+class PomodoroView extends ItemView {
+  constructor(leaf, plugin) { super(leaf); this.plugin = plugin; }
+  getViewType() { return POMODORO_VIEW; }
+  getDisplayText() { return 'Focus timer'; }
+  getIcon() { return 'timer'; }
+  async onOpen() { this.contentEl.empty(); this.block = new TimerBlock(this.plugin, this.contentEl, this); }
 }
 
 class ProgressView extends ItemView {
@@ -1680,6 +1999,73 @@ class ProgressView extends ItemView {
     this.rings[0](p.day);
     this.rings[1](p.month);
     this.rings[2](p.year);
+  }
+}
+
+// ======================= the ORKA pane (phone and iPad): calendar, Jump to, timer =======================
+
+/** The open note's headings; a tap scrolls the note to one. Follows whichever note was last in front. */
+class JumpBlock {
+  constructor(plugin, el, owner) {
+    this.plugin = plugin;
+    this.app = plugin.app;
+    this.el = el;
+    el.addClass('orka-jump');
+    this.leaf = this.noteLeaf(this.app.workspace.getMostRecentLeaf(this.app.workspace.rootSplit));
+    owner.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
+      const noteLeaf = this.noteLeaf(leaf);
+      if (noteLeaf) { this.leaf = noteLeaf; this.draw(); }   // the pane itself coming to the front changes nothing
+    }));
+    owner.registerEvent(this.app.workspace.on('file-open', () => this.draw())); // another note in the same tab
+    owner.registerEvent(this.app.metadataCache.on('changed', (file) => { const shown = this.file(); if (shown && file.path === shown.path) this.draw(); }));
+    this.draw();
+  }
+
+  noteLeaf(leaf) { return leaf && leaf.view instanceof MarkdownView ? leaf : null; }
+
+  file() { return this.leaf && this.leaf.view instanceof MarkdownView ? this.leaf.view.file : null; }
+
+  draw() {
+    const el = this.el;
+    el.empty();
+    const file = this.file();
+    if (!file) { el.createDiv({ cls: 'orka-jump-empty', text: 'Open a note to see its headings.' }); return; }
+    const cache = this.app.metadataCache.getFileCache(file);
+    const targets = jumpTargets(cache && cache.headings);
+    if (targets.length === 0) { el.createDiv({ cls: 'orka-jump-empty', text: `${file.basename} has no headings.` }); return; }
+    const top = Math.min(...targets.map((t) => t.level));
+    for (const target of targets) {
+      const button = el.createEl('button', { cls: 'orka-jump-item', text: target.text });
+      button.dataset.depth = String(target.level - top); // 0, 1, 2: the theme indents by it
+      button.addEventListener('click', () => this.plugin.guard('jump', () => this.jump(target.line)));
+    }
+  }
+
+  /** Scrolls the note to `line`; on a phone the drawer closes so the note shows. */
+  jump(line) {
+    const leaf = this.leaf;
+    if (!leaf || !(leaf.view instanceof MarkdownView)) return;
+    this.app.workspace.setActiveLeaf(leaf, { focus: false });
+    leaf.view.setEphemeralState({ line });
+    if (Platform.isPhone && this.app.workspace.rightSplit && typeof this.app.workspace.rightSplit.collapse === 'function') this.app.workspace.rightSplit.collapse();
+  }
+}
+
+class OrkaPaneView extends ItemView {
+  constructor(leaf, plugin) { super(leaf); this.plugin = plugin; }
+  getViewType() { return ORKA_VIEW; }
+  getDisplayText() { return 'ORKA'; }
+  getIcon() { return 'compass'; }
+
+  async onOpen() {
+    const el = this.contentEl;
+    el.empty();
+    el.addClass('orka-side');
+    new CalendarBlock(this.plugin, el.createDiv({ cls: 'orka-side-section is-calendar' }), this);
+    const jump = el.createDiv({ cls: 'orka-side-section is-jump' });
+    jump.createDiv({ cls: 'orka-side-label', text: 'Jump to' });
+    new JumpBlock(this.plugin, jump.createDiv(), this);
+    new TimerBlock(this.plugin, el.createDiv({ cls: 'orka-side-section is-timer' }), this);
   }
 }
 
@@ -1746,4 +2132,5 @@ Object.assign(module.exports, {
   resolveYear, parseDue, leadingDate, isOverdue, formatDue, insertDated, slugify, uniqueId, linkMarkdown,
   monthIndex, nextWeekHeading, settingsFrom, playChime, clampFocusMinutes, phaseSeconds, freshPhase, nextPhase,
   backgroundEntry, parseBackgroundEntry, upsertBackground, backgroundIdOf, withEye, plainBackground, fillTemplate, periodProgress,
+  eyeIdOf, dedupeTodaySection, jumpTargets, readOpened,
 });

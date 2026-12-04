@@ -7,9 +7,10 @@ The plugin half of the [ORKA theme](https://github.com/dColorOfBoom/orka-obsidia
 
 - **Right-click any to-do.** Set its status, send it to Today, Deck or Waiting, or give it a date.
 - **A focus timer you set yourself.** − and + pick the minutes. Or one tap for classic rounds: 25 on, 5 off, four times, then 15 off.
-- **Detail behind an eye.** To-dos stay one line. Hover for the rest.
+- **Detail behind an eye.** To-dos stay one line. Hover for the rest, or tap the to-do on a phone or iPad.
 - **One-button mornings.** Start today, and an inbox box that files what you type.
 - **A calendar and progress rings** for the day, month and year.
+- **One pane on the phone and iPad:** calendar, Jump to and the timer, stacked.
 
 ## Install
 
@@ -22,12 +23,14 @@ Settings → Community plugins → Browse → search **ORKA Helper** → Install
 
 - **Section letters.** ORKA letters every `##` heading (A, B, C) and every `###` under it (A.1, A.2). The helper keeps the count right on long notes.
 - **To-do menu.** Works in reading view, Live Preview and Dataview lists. Statuses: To do, Done, Half done, Skipped, Moved on, Important, Question. It also sets a lane, adds background, and moves the to-do to Today, Deck, Waiting or a date. Half done in today's note moves the to-do to Waiting.
-- **Background.** "Background…" writes one or two lines into a Background note and puts a small eye at the end of the to-do.
+- **Background.** "Background…" writes one or two lines into a Background note and puts a small eye at the end of the to-do. On a phone or iPad, tap the to-do (or its eye) to read the entry in a popover, tap the words to open the entry, or Go to note when the to-do lives in another note.
 - **Overdue dates turn red** in a Later dates list. It reads `**Sat 12/5**`, `**Week of 12/7**`, `**Mid-December**`, ranges and years.
 - **Home panels.** Panel titles open their notes; `+` adds a to-do there.
 - **Focus timer.** Your own length from 5 to 90 minutes, or classic rounds with four dots that show where you are. Start/Pause, Reset, four chimes, a speaker button to mute, a slow glow and a desktop notification when a session ends. Length and rounds only change while the timer is stopped. Also in the status bar.
 - **Calendar.** Click a day to open or make its daily note.
 - **Progress.** How far through the day, month and year.
+- **ORKA pane** (phone and iPad). The calendar, Jump to (the open note's headings; tap to scroll there) and the focus timer in one side pane. Each device opens its panels once by itself and remembers that on the device, not in synced settings.
+- **Today stays single.** After Start today or the rollover, and when a sync merges today's note, exact duplicate open to-dos under Today are removed. Also a command: Remove duplicate to-dos from Today.
 - **Quick add** (a command, also for the phone toolbar) and **Move to DELETE ME** in the file menu.
 
 The daily-note features read your Daily notes settings. The Today, Deck, Waiting and Background features only appear when those notes exist (`10 Today/Deck.md`, `10 Today/Background.md`).
