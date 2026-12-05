@@ -20,4 +20,7 @@ jobs:
           if gh release view "$VERSION" >/dev/null 2>&1; then
             echo "Release $VERSION already exists"; exit 0
           fi
-          gh release create "$VERSION" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "ORKA Helper $VERSION" --notes "Plugin release $VERSION."
+          # The release notes are this version's section of CHANGELOG.md ("## 1.4.0 (…)" up to the next "## ").
+          awk -v v="$VERSION" '/^## /{ p = ($0 == "## " v || index($0, "## " v " ") == 1); next } p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Release $VERSION." > notes.md
+          gh release create "$VERSION" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "ORKA Helper $VERSION" --notes-file notes.md

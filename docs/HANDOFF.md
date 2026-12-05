@@ -2,6 +2,26 @@
 
 Newest Run entry first.
 
+## Run 2026-12-05: the eye in reading view, release notes (theme 1.3.7)
+
+### Asked
+the owner: the eye shows on Home but not inside a note (Deck, Waiting, the daily note) in reading view, on the PC too. Also: why is Claude listed as a co-author on GitHub, and why do release descriptions only say the version?
+
+### Done
+- **Found the cause on his PC** (looked at the live element in Obsidian's developer tools):
+  - The theme's older "dot in the right column" rule matches a to-do whose last element is a `#^` link. It sizes that link in `em`.
+  - The eye rule sets `font-size: 0`, so `width: 1.2em` became 0 and the eye vanished.
+  - Dataview wraps a to-do's text in a span, so on Home that rule never matched.
+  - Fix: the eye's width and height are px `!important`, and its top in that column is in rem. Theme 1.3.7, with a test.
+  - Checked live in the vault: the eyes show in the right column, faded on done to-dos.
+- **Release notes:** both release workflows now use the version's CHANGELOG section as the release description (`awk` over `## <version>`).
+- **Co-author line:** it comes from this environment's default commit trailer. the owner didn't choose either way, so it stays for now. Adding a line to CLAUDE.md would drop it.
+
+### Next
+- Push both repos (theme 1.3.7 and the workflow change). Nothing is pushed yet; it waits for the owner's yes.
+- Fill in the descriptions of releases already published if he says yes.
+- The phone and iPad parts of helper 1.4.0 are still untried on a device.
+
 ## Run 2026-12-04: mobile round (helper 1.4.0, theme 1.3.6)
 
 ### Asked
