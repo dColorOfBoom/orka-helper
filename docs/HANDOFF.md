@@ -2,6 +2,36 @@
 
 Newest Run entry first.
 
+## Run 2026-12-05 (evening): rendered checks for the theme (theme 1.3.8, not released)
+
+### Asked
+the owner: build the plan under "Next run: rendered checks for the theme".
+
+### Done
+All in the theme repo, on branch `rendered-checks` (two commits, not pushed):
+- **Fixtures.** Captured six panes from his vault on the PC (Obsidian 1.15.1) with a console script, after he allowed pasting in the developer console: the 12/4 daily note in reading and editing view, Home, Deck, and `_Tools/Vault Look callouts` (the policy callout's only home besides Home) in both views. Every letter became x and every digit 0 before anything left the vault; a check found no real words left. The capture script and an importer are in `test/capture/`. His tabs were closed again afterwards.
+- **Obsidian's own CSS.** The tests download Obsidian's release for the fixture's version from GitHub and read `app.css` out of it (checksum-checked) into `test/.cache`. It isn't committed, since it's Obsidian's. Dataview's styles (MIT) are vendored.
+- **Rendered checks** (`test/render.test.js`, Playwright with node:test): each pane in light and dark, at 1280 px and 390 px (phone body classes, `mod-visible` added as mobile Obsidian does). They check that eyes are at least 10×10, shown and not cut off; that circles are at least 16 px; that date chips aren't cut or over the eye; and that nothing pokes past the phone's edge. A first test per pane checks the test page draws the same eye and circle sizes the live app drew. It does.
+- **Proof it catches the real bug.** With 1.3.7's fix undone, the eyes failed at 0×13 in the daily note and Deck and passed on Home, exactly as in the app.
+- **Clean-up** (theme 1.3.8):
+  - The `Dots#^` rule and the any-`#^` right-column rules are gone. The column is for eyes only, and the eye's sizes no longer need `!important`. The vault has no `Dots#^` links left (only mentions inside a project note).
+  - stylelint, run once: 82 duplicate selectors and 607 descending-specificity warnings. Most sit in the Border part, which stays unchanged. In the ORKA layer, four duplicate pairs were merged: the policy callout (its 1.5em margin was dead, 1.3em won), Home's button row, the pill button, and the desk panels. The other 270 specificity warnings in the ORKA layer are order-based overrides, so none were changed without a visual reason.
+  - `test/same-look.js` (`npm run same-look`) draws every fixture with the old and new CSS and compares each element's box and 37 main styles. The result is no change, except `text-align` on the eye, whose text is hidden.
+- **The rule** is in the theme repo's new `CLAUDE.md`: a feature that replaces an old one removes its old rules in the same change. It also covers the tests and how to capture new fixtures.
+- A `test.yml` workflow runs `npm test` on every push.
+- `npm test`: 118 pass, 0 fail (with `CHROME_PATH=/usr/bin/google-chrome` in the cloud workspace).
+
+### Next
+- the owner to say ship it. Then merge `rendered-checks` into `main` and push (releases theme 1.3.8). Then back up and copy theme.css and manifest.json into the vault, and add the Vault Log line.
+- The helper's `main.js` still counts `Dots#^` links as eyes (`BACKGROUND_NAMES`). By the new rule, that can go in the next helper change.
+- The phone and iPad parts of helper 1.4.0 are still untried on a device.
+
+### Uncertain
+- The phone variant is the PC's page with phone body classes, not a capture from the phone. Mobile Obsidian's page structure differs in places, such as the drawers and the header. A capture from the iPhone would settle it, but the console isn't reachable there without remote debugging.
+- Hover states and panes without a fixture (index pages, the newspaper pages, side panes) aren't covered by the checks or by same-look.
+- Fonts that app.css loads from inside the app are missing in the test page, so text widths can differ slightly from the app. The size checks don't depend on them.
+- The test workflow has not run on GitHub yet. It runs on the first push.
+
 ## Run 2026-12-05: the eye in reading view, release notes (theme 1.3.7)
 
 ### Asked
