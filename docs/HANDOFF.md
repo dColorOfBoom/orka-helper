@@ -17,10 +17,36 @@ the owner: the eye shows on Home but not inside a note (Deck, Waiting, the daily
 - **Release notes:** both release workflows now use the version's CHANGELOG section as the release description (`awk` over `## <version>`).
 - **Co-author line:** it comes from this environment's default commit trailer. the owner didn't choose either way, so it stays for now. Adding a line to CLAUDE.md would drop it.
 
-### Next
-- Push both repos (theme 1.3.7 and the workflow change). Nothing is pushed yet; it waits for the owner's yes.
-- Fill in the descriptions of releases already published if he says yes.
+- **Later the same day:**
+  - Theme 1.3.7 and the workflow change were pushed and released.
+  - At the owner's request, both CHANGELOGs' 1.3.0–1.4.0 entries were shortened without dropping what each change does.
+  - The theme's 1.3.6 entry now says "the policy callout" (a public feature; "Standing policy" is only his note's title). "Release notes come from the CHANGELOG" was taken out, since that's repo housekeeping, not a theme change.
+  - All 5 GitHub releases were rewritten from the CHANGELOGs. The repos start on 12/4, so earlier versions exist only in the CHANGELOGs, with no releases.
+
+### Next run: rendered checks for the theme (the owner said yes)
+Why: the eye bug was two rules written months apart, each fine alone and broken together only when drawn. Reading the code can't catch that, but looking at a rendered page can.
+
+Plan:
+1. **Fixtures.** Capture real Obsidian DOM from his vault on the PC (developer tools › Elements › Copy outerHTML; or `copy()` in the console if he allows pasting). The fixtures:
+   - a daily note in reading view, with eyes, a dated to-do, done to-dos and the policy callout;
+   - Home with its Dataview panels;
+   - the same daily note in editing view (Live Preview);
+   - Deck.
+   Save them in the theme repo as `test/fixtures/*.html`, with the body classes Obsidian sets (`theme-light`/`theme-dark`, `is-mobile` and `is-phone` variants).
+2. **Test.** Playwright (Chromium, headless) loads each fixture with `theme.css` and checks, in light and dark, desktop and phone width:
+   - every `a[data-href^="Background#^"]` is at least 10×10 px and visible;
+   - checkboxes are at least 16 px;
+   - date chips aren't clipped;
+   - nothing is wider than the page on the phone.
+   Optionally, screenshots compared against approved ones, kept small.
+3. **Clean up with the checks as the safety net:**
+   - Remove or narrow the coloured-dot-era rules (the `Dots#^` sizing and the `#^` right-column rule; keep the column for eyes only).
+   - Run stylelint once (duplicate selectors, descending specificity) and fix what's real.
+4. **Rule:** a feature that replaces an old one removes the old rules in the same change. Add it to the theme repo's CLAUDE.md, which doesn't exist yet: create it, pointing here.
+
+### Next (other)
 - The phone and iPad parts of helper 1.4.0 are still untried on a device.
+- The co-author trailer: the owner is deciding (keep, drop, or drop it and add a README line).
 
 ## Run 2026-12-04: mobile round (helper 1.4.0, theme 1.3.6)
 

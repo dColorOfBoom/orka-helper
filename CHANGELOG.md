@@ -1,16 +1,16 @@
 # Changelog
 
 ## 1.4.0 (December 2026)
-- Phone and iPad: one ORKA pane stacks the calendar, Jump to (the open note's headings; tap one to scroll there) and the focus timer. A PC keeps its separate panels.
-- Each device remembers which panels it has opened in its own storage, so a second device still opens them on its first start.
-- Phone and iPad: tap a to-do, or its eye, to read its background in a small popover, tap the words to open the entry, or Go to note when it lives in another note. The checkbox works as before; desktop hover is unchanged.
-- Today stays single: after Start today or the rollover, and when a sync merges today's note, exact duplicate open to-dos under Today are removed. Also a command.
+- Phone and iPad: one ORKA side pane with the calendar, Jump to (tap a heading to go there) and the focus timer.
+- Each device opens its panels once by itself, even when the vault syncs.
+- Phone and iPad: tap a to-do or its eye to read its background. Tap the text to open it, or Go to note.
+- Duplicate open to-dos in Today are removed after Start today and after a sync. Also a command.
 
 ## 1.3.0 (December 2026)
-- The timer takes your own length: − and + beside the clock, 5 to 90 minutes.
-- A 25 / 5 button for classic rounds: 25 on, 5 off, four times, then 15 off. Four dots show the round.
-- A speaker button replaces the "Sound on" text.
-- Length and rounds only change while the timer is stopped, so a running session can't be lost to a stray click.
+- Set the timer's length with − and + (5 to 90 minutes).
+- A 25 / 5 button for classic rounds: four rounds, then a long break, with dots for the round.
+- A speaker button turns the sound on and off.
+- Length and rounds can't change while the timer runs.
 - The panel is now called Focus timer.
 
 ## 1.2
