@@ -2,6 +2,48 @@
 
 Newest Run entry first.
 
+## Run 2026-12-06: Start today carries to-dos over itself (helper 1.5.0)
+
+### Asked
+the owner turned off Rollover Daily Todos, and Start today broke. ORKA is sold as "the theme, ORKA Helper and Dataview", but Start today depended on a third plugin that buyers are never told about. He chose to write our own rollover rather than copy theirs (it's MIT, but ours fits the Helper). It should be one button that does what it needs to every time, and pressing it twice should never double anything.
+
+### Done
+- **Start today** (command `orka-helper:start-today`):
+  - makes today's note from the daily template (the Helper's own `ensureDailyNote`), or opens it;
+  - moves the open to-dos from the last daily note into its `## Today`, then removes duplicates.
+- **Same rules as his rollover plugin settings:**
+  - Done `x`/`X`, skipped `-` and moved-on `>` stay on their day.
+  - To do, half done, important and question come forward, with their sub-lines.
+  - Empty `- [ ]` stay.
+  - Moved, not copied (his "delete on complete").
+  - The whole note counts, so "Tomorrow (plan ahead)" items come into Today.
+  - To-dos inside callouts stay (the template's question callout).
+- **Safe moves:** it adds to today first and removes from yesterday second, by exact text, so a line edited in between is left alone. A second press finds nothing left to move. A press while one is running is ignored.
+- **The last daily note:** it looks back up to 400 days, so a weekend gap works.
+- **Older buttons still work:** Home lines `Start today = daily-notes` or `daily-notes, <rollover command>` now run Start today, so existing notes need no edit.
+- **Calendar:** clicking today when there's no note yet runs Start today.
+- **Rollover plugin warning:** if Rollover Daily Todos is still on, a notice asks to turn it off. Its own "roll over on file create" would otherwise fire too. Duplicates would still be caught, but it's noise.
+- **Old hand-off removed:** the old rollover command hand-off and `dedupeTodayWhenSettled` are gone (the theme repo's rule: a replacement removes what it replaced).
+- **Docs:** the README, CHANGELOG, manifest 1.5.0, and the theme repo's starter Home and README now use `Start today = orka-helper:start-today`.
+- `node --test`: 61 pass, 0 fail, with 6 new tests. The theme's `npm test`: 118 pass.
+- **Live check on his PC:**
+  - Helper 1.5.0 was installed into the vault (backup in `99 Archive/DELETE ME/backup before helper 1.5 2026-12-06`) and reloaded.
+  - `carryOpenTasks` ran on two scratch notes in `99 Archive/DELETE ME/start-today check 2026-12-06`. It moved the open, child and planned to-dos, and left done, skipped, parked, empty and callout ones. A second run moved nothing.
+  - His real daily notes were untouched (md5 before and after).
+  - The real Start today press wasn't run by me (blocked as an action on his notes). His 12/4 note had no open to-dos left anyway.
+- Closed the developer console; it had been left open since the 12/5 capture.
+- The `about:srcdoc` console error: a sandboxed frame at startup, gone by the time the page was queried. No ORKA code makes frames.
+
+### Next
+- Published on 12/6 at the owner's word: both repos were pushed to `main`, and the helper's release workflow publishes 1.5.0.
+- the owner: turn off Rollover Daily Todos, then press Start today tomorrow morning and check Today.
+- The helper still counts old `Dots#^` links as eyes (`BACKGROUND_NAMES`). That can go in the next helper change.
+- The phone and iPad parts of 1.4.0 are still untried on a device.
+
+### Uncertain
+- The rollover plugin also rolled over to-dos indented under non-task bullets. Start today only takes top-level to-dos (and what's under them). His notes don't use that layout, as far as the 12/4 capture shows.
+- `p.manifest.version` showed 1.4.0 after the reload; Obsidian caches manifests until it restarts. The new code was running (the new command and functions existed).
+
 ## Run 2026-12-05/06: rendered checks for the theme (theme 1.3.8)
 
 ### Asked

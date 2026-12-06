@@ -1,7 +1,7 @@
 {
   "id": "orka-helper",
   "name": "ORKA Helper",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "minAppVersion": "1.5.0",
   "description": "Run your day from one page: a menu on every to-do, a focus timer you set yourself, a calendar and progress rings. Made for the ORKA theme.",
   "author": "dColorOfBoom",

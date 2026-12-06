@@ -639,18 +639,18 @@ test('a sync merge into today\'s note is tidied once it settles, but never while
   assert.equal(runs, 1);
 });
 
-test('Start today and the rollover tidy Today afterwards; other buttons don\'t', async () => {
+test('a button with daily-notes or the old rollover command runs Start today; other buttons run their commands', async () => {
   const { helper } = dedupeSetup('');
   const ran = [];
   helper.app.commands = { findCommand: () => true, executeCommandById: (id) => ran.push(id) };
-  let tidied = 0;
-  helper.dedupeTodayWhenSettled = async () => { tidied += 1; };
+  let started = 0;
+  helper.startToday = async () => { started += 1; };
   await helper.runCommands(['editor:toggle-fold']);
-  assert.equal(tidied, 0);
+  assert.equal(started, 0);
   await helper.runCommands(['daily-notes']);
-  await helper.runCommands(['obsidian-rollover-daily-todos:obsidian-rollover-daily-todos-rollover']);
-  assert.equal(tidied, 2);
-  assert.deepEqual(ran, ['editor:toggle-fold', 'daily-notes', 'obsidian-rollover-daily-todos:obsidian-rollover-daily-todos-rollover']);
+  await helper.runCommands(['daily-notes', 'obsidian-rollover-daily-todos:obsidian-rollover-daily-todos-rollover', 'editor:toggle-fold']);
+  assert.equal(started, 2);
+  assert.deepEqual(ran, ['editor:toggle-fold', 'editor:toggle-fold']);
 });
 
 // ---------- 1.4.0: the ORKA pane's Jump to ----------
@@ -762,4 +762,114 @@ test('tap: in editing view the eye reads its line from the editor, and its press
   const other = { target: word, held: false, preventDefault() { this.held = true; }, stopPropagation() {} };
   helper.onTapPress(other);
   assert.equal(other.held, false);
+});
+
+// ---------- 1.5.0: Start today brings yesterday's open to-dos (no rollover plugin needed) ----------
+
+const YESTERDAY_NOTE = [
+  '# Wednesday, December 2, 2026',
+  '',
+  '## Today',
+  '- [x] filed the form',
+  '- [ ] call the city %%money%%',
+  '\t- [x] found the number',
+  '\t- ask about the permit',
+  '- [/] half the slides',
+  '- [!] pay the insurance',
+  '- [-] skipped this',
+  '- [>] parked this',
+  '- [ ] ',
+  '',
+  '## Tomorrow (plan ahead)',
+  '- [ ] email Stephanie',
+  '- [ ] ',
+  '',
+  '---',
+  '> [!question]- The two questions',
+  '> - [ ] stays in its callout',
+].join('\n');
+
+const TODAY_FROM_TEMPLATE = ['# Thursday, December 3, 2026', '', '## Today', '', '', '## Tomorrow (plan ahead)', '- [ ] ', ''].join('\n');
+
+test('Start today: only open to-dos come forward, with their sub-lines; done, skipped, moved-on and empty ones stay', () => {
+  const units = H.openTasksToCarry(YESTERDAY_NOTE.split('\n'));
+  assert.deepEqual(units, [
+    ['- [ ] call the city %%money%%', '\t- [x] found the number', '\t- ask about the permit'],
+    ['- [/] half the slides'],
+    ['- [!] pay the insurance'],
+    ['- [ ] email Stephanie'],       // planned ahead yesterday: today is that day
+  ]);
+});
+
+test('Start today: carried to-dos go under Today, never twice; a note without Today gets one', () => {
+  const units = [['- [ ] a'], ['- [ ] b', '\t- c']];
+  const first = H.addToToday(TODAY_FROM_TEMPLATE.split('\n'), units);
+  assert.equal(first.added, 2);
+  assert.deepEqual(first.lines.slice(2, 7), ['## Today', '- [ ] a', '- [ ] b', '\t- c', '']);
+  assert.deepEqual(H.addToToday(first.lines, units), { lines: first.lines, added: 0 });
+  assert.deepEqual(H.addToToday(['# Note', 'text', ''], [['- [ ] a']]).lines, ['# Note', 'text', '', '## Today', '- [ ] a', '']);
+});
+
+test('Start today: only the carried lines leave the old note; a line changed since is left alone', () => {
+  const lines = ['## Today', '- [x] done', '- [ ] a', '\t- sub', '- [ ] b', '- [ ] a'];
+  const { lines: out, removed } = H.removeCarried(lines, [['- [ ] a', '\t- sub'], ['- [ ] b edited']]);
+  assert.equal(removed, 1);
+  assert.deepEqual(out, ['## Today', '- [x] done', '- [ ] b', '- [ ] a']);
+});
+
+/** Days as Start today sees them: day 3 is today; dailyPath("day n") is that day's note. */
+function startSetup(files) {
+  const helper = setup(files);
+  const day = (n) => ({ n, clone() { return day(n); }, subtract(back) { return day(n - back); }, format: () => `2026/12/2026-12-0${n}` });
+  helper.moment = () => day(3);
+  helper.dailyPath = (d) => `10 Today/2026/12/2026-12-0${d.n}.md`;
+  helper.ensureDailyNote = async () => new TFile(DAY);
+  const opened = [];
+  helper.app.workspace = { getLeaf: () => ({ openFile: async (file) => opened.push(file.path) }) };
+  return { helper, opened };
+}
+
+test('Start today: moves yesterday\'s open to-dos into today, opens today, and a second press changes nothing', async () => {
+  const YESTERDAY = '10 Today/2026/12/2026-12-02.md';
+  const files = { [YESTERDAY]: YESTERDAY_NOTE, [DAY]: TODAY_FROM_TEMPLATE };
+  const { helper, opened } = startSetup(files);
+  await helper.startToday();
+  assert.deepEqual(opened, [DAY]);
+  assert.match(notices.join('\n'), /brought 4 open to-dos from 2026-12-02/);
+  const today = files[DAY].split('\n');
+  assert.deepEqual(today.slice(2, 10), ['## Today', '- [ ] call the city %%money%%', '\t- [x] found the number', '\t- ask about the permit',
+    '- [/] half the slides', '- [!] pay the insurance', '- [ ] email Stephanie', '']);
+  const left = files[YESTERDAY];
+  for (const stays of ['- [x] filed the form', '- [-] skipped this', '- [>] parked this', '> - [ ] stays in its callout']) assert.ok(left.includes(stays), stays);
+  assert.ok(!left.includes('call the city') && !left.includes('email Stephanie'));
+
+  const before = { ...files };
+  notices.length = 0;
+  await helper.startToday();
+  assert.deepEqual(files, before);
+  assert.equal(notices.length, 0);
+});
+
+test('Start today: after a weekend it reaches back to the last daily note; with none, it just opens today', async () => {
+  const FRIDAY = '10 Today/2026/12/2026-12-00.md'; // three days back in this fake calendar
+  const files = { [FRIDAY]: '## Today\n- [ ] from friday\n', [DAY]: TODAY_FROM_TEMPLATE };
+  const { helper } = startSetup(files);
+  await helper.startToday();
+  assert.ok(files[DAY].includes('- [ ] from friday'));
+  assert.equal(files[FRIDAY], '## Today\n');
+
+  const lonely = { [DAY]: TODAY_FROM_TEMPLATE };
+  const second = startSetup(lonely);
+  await second.helper.startToday();
+  assert.deepEqual(second.opened, [DAY]);
+  assert.equal(lonely[DAY], TODAY_FROM_TEMPLATE);
+});
+
+test('Start today: an older Home button ("daily-notes, <rollover plugin>") works without the rollover plugin', async () => {
+  const files = { [DAY]: TODAY_FROM_TEMPLATE };
+  const { helper, opened } = startSetup(files);
+  helper.app.commands = { findCommand: () => null, executeCommandById: () => assert.fail('no command should run') };
+  await helper.runCommands(['daily-notes', 'obsidian-rollover-daily-todos:obsidian-rollover-daily-todos-rollover']);
+  assert.deepEqual(opened, [DAY]);
+  assert.ok(!notices.some((n) => /no command/.test(n)));
 });

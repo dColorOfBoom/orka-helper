@@ -28,8 +28,12 @@
  * 7. Touch (phone and iPad). Tapping a to-do's row or its eye shows a small popover: the Background entry, and
  *    links to the to-do's note and to the entry. The checkbox and other links behave as before.
  *
- * 8. Today stays single. After Start today or the rollover, and when today's note changes while nobody is typing
- *    in it (a sync merge from a second device), exact duplicate open to-dos under "## Today" are removed.
+ * 8. Start today. Makes today's note from the daily template (or opens it) and moves the open to-dos from the
+ *    last daily note into its "## Today". Done, skipped and moved-on to-dos stay on their day. Pressing it again
+ *    finds nothing left to move, so it never doubles anything.
+ *
+ * 9. Today stays single. After Start today, and when today's note changes while nobody is typing in it (a sync
+ *    merge from a second device), exact duplicate open to-dos under "## Today" are removed.
  *
  * Every write to a to-do checks, inside the write itself, that the line still holds the to-do that was
  * clicked. Line numbers from Dataview or from an earlier draw can be stale; the text decides. Moves add the
@@ -48,11 +52,15 @@ const EYE = '👁';
 const SECTION = { today: 'Today', nextWeek: 'Next week', waiting: 'Waiting', laterDates: 'Later dates', closed: 'Closed' };
 const NEXT_WEEK_HEADINGS = [SECTION.nextWeek, 'Up next']; // Deck's next-week section, under its new name or its old one
 const DAILY_FALLBACK = { folder: '10 Today', format: 'YYYY/MM/YYYY-MM-DD', template: '_Tools/Templates/Daily' };
-const ROLLOVER_COMMAND = 'obsidian-rollover-daily-todos:obsidian-rollover-daily-todos-rollover';
+// A Home button line from before Start today was built in ("Start today = daily-notes, <rollover plugin>")
+// still means Start today, so older Home notes keep working without the rollover plugin.
+const START_TODAY_ALIASES = ['daily-notes', 'obsidian-rollover-daily-todos:obsidian-rollover-daily-todos-rollover'];
+const ROLLOVER_PLUGIN = 'obsidian-rollover-daily-todos';
+const LOOK_BACK_DAYS = 400;          // how far back Start today looks for the last daily note
 
 const HUE_COUNT = 8;                 // the theme defines eight section colours and cycles through them
 const BUTTON_STEP_PAUSE_MS = 400;    // lets a command that opens or creates a note finish before the next one runs
-const NEW_NOTE_QUIET_MS = 1200;      // after creating today's note, wait until the rollover plugin has finished with it
+const NEW_NOTE_QUIET_MS = 1200;      // after creating today's note, wait until other plugins (a template plugin) have finished with it
 const NEW_NOTE_WAIT_MAX_MS = 5000;
 // Classic rounds: 25 on, 5 off, four times, then a longer break. "Your time" swaps the 25 for a length you pick.
 const POMODORO = { focusMinutes: 25, breakMinutes: 5, longBreakMinutes: 15, rounds: 4, minMinutes: 5, maxMinutes: 90, stepMinutes: 5 };
@@ -519,6 +527,71 @@ function dedupeTodaySection(lines, heading = SECTION.today) {
   return { lines: lines.slice(0, from).concat(kept, lines.slice(to)), removed };
 }
 
+// ---------- start today: bring yesterday's open to-dos forward ----------
+
+/** Statuses that stay on their day: done, skipped, moved on. Everything else (to do, half done, important,
+ *  a question) is still open and comes forward. */
+const STAYS_BEHIND = new Set(['x', 'X', '-', '>']);
+
+/** The open to-dos in a daily note that should come forward: top-level to-dos anywhere in the note (not inside
+ *  a callout), each with the lines indented under it. Empty to-dos ("- [ ] ") stay. Returns arrays of lines. */
+function openTasksToCarry(lines) {
+  const units = [];
+  let i = 0;
+  while (i < lines.length) {
+    const parts = TASK_LINE.exec(lines[i]);
+    const topLevel = parts && /^[-*+]\s/.test(lines[i]);
+    if (!topLevel) { i += 1; continue; }
+    const length = taskBlock(lines, i).length;
+    if (!STAYS_BEHIND.has(parts[2]) && parts[4].trim() !== '') units.push(lines.slice(i, i + length));
+    i += length;
+  }
+  return units;
+}
+
+const unitKey = (unit) => unit.map((line) => line.trimEnd()).join('\n');
+
+/** Adds the to-dos to "## Today" (a new "## Today" at the end when the note has none), skipping any whose
+ *  lines are already there. Returns { lines, added }. */
+function addToToday(lines, units) {
+  const range = sectionRange(lines, SECTION.today);
+  const present = new Set();
+  if (range) {
+    for (let i = range[0]; i < range[1]; i += 1) {
+      if (TASK_LINE.exec(lines[i]) && /^[-*+]\s/.test(lines[i])) present.add(unitKey(lines.slice(i, i + taskBlock(lines, i).length)));
+    }
+  }
+  const fresh = units.filter((unit) => !present.has(unitKey(unit)));
+  if (fresh.length === 0) return { lines, added: 0 };
+  const block = fresh.flat();
+  if (!range) {
+    const out = lines.slice();
+    while (out.length && out[out.length - 1].trim() === '') out.pop();
+    return { lines: out.concat(['', '## ' + SECTION.today], block, ['']), added: fresh.length };
+  }
+  const at = sectionEnd(lines, SECTION.today);
+  return { lines: lines.slice(0, at).concat(block, lines.slice(at)), added: fresh.length };
+}
+
+/** Removes each to-do (its exact lines, top level) from a note, once. Lines that changed in the meantime
+ *  are left alone, so nothing is removed that wasn't carried. Returns { lines, removed }. */
+function removeCarried(lines, units) {
+  const wanted = new Map();
+  for (const unit of units) wanted.set(unitKey(unit), (wanted.get(unitKey(unit)) || 0) + 1);
+  const kept = [];
+  let removed = 0;
+  let i = 0;
+  while (i < lines.length) {
+    const isTask = TASK_LINE.exec(lines[i]) && /^[-*+]\s/.test(lines[i]);
+    if (!isTask) { kept.push(lines[i]); i += 1; continue; }
+    const unit = lines.slice(i, i + taskBlock(lines, i).length);
+    const key = unitKey(unit);
+    if (wanted.get(key) > 0) { wanted.set(key, wanted.get(key) - 1); removed += 1; } else kept.push(...unit);
+    i += unit.length;
+  }
+  return { lines: removed > 0 ? kept : lines, removed };
+}
+
 // ---------- the ORKA pane ----------
 
 /** A note's headings (from Obsidian's metadata cache) as Jump to shows them: levels 1–3, plain words, with the
@@ -611,6 +684,7 @@ class VaultLookHelper extends Plugin {
     this.addCommand({ id: 'open-focus', name: 'Open the focus timer', icon: 'timer', callback: pane(POMODORO_VIEW) });
     if (Platform.isMobile) this.addCommand({ id: 'open-orka-pane', name: 'Open the ORKA pane (calendar, jump to, timer)', icon: 'panel-right', callback: pane(ORKA_VIEW) });
     else this.addCommand({ id: 'open-progress', name: 'Open the Progress panel (day, month, year)', icon: 'gauge', callback: pane(PROGRESS_VIEW) });
+    this.addCommand({ id: 'start-today', name: 'Start today', icon: 'sun', callback: () => this.guard('Start today', () => this.startToday()) });
     this.addCommand({ id: 'dedupe-today', name: 'Remove duplicate to-dos from Today', icon: 'copy-minus', callback: () => this.guard('Remove duplicates', () => this.dedupeToday()) });
     this.addCommand({ id: 'pomodoro-toggle', name: 'Focus timer: start or pause', icon: 'timer', callback: () => this.pomodoroToggle() });
     this.addCommand({ id: 'pomodoro-reset', name: 'Focus timer: reset', icon: 'timer-reset', callback: () => this.pomodoroReset() });
@@ -1353,6 +1427,10 @@ class VaultLookHelper extends Plugin {
   }
 
   async runCommands(commands) {
+    if (commands.some((id) => START_TODAY_ALIASES.includes(id))) {
+      await this.startToday();
+      commands = commands.filter((id) => !START_TODAY_ALIASES.includes(id));
+    }
     for (let i = 0; i < commands.length; i += 1) {
       const id = commands[i];
       if (!this.app.commands.findCommand(id)) {
@@ -1362,7 +1440,6 @@ class VaultLookHelper extends Plugin {
       this.app.commands.executeCommandById(id);
       if (i < commands.length - 1) await sleep(BUTTON_STEP_PAUSE_MS);
     }
-    if (commands.some((id) => id === 'daily-notes' || id === ROLLOVER_COMMAND)) await this.dedupeTodayWhenSettled();
   }
 
   // ---------- quick add ----------
@@ -1476,25 +1553,61 @@ class VaultLookHelper extends Plugin {
   async openDailyNote(date) {
     const day = this.moment(date);
     const isToday = day.isSame(this.moment(), 'day');
-    if (isToday && !this.fileAt(this.dailyPath(day)) && this.app.commands.findCommand('daily-notes')) {
-      // Today: the same as Start today, so the rollover runs.
-      await this.runCommands(['daily-notes', ROLLOVER_COMMAND].filter((id) => this.app.commands.findCommand(id)));
-      return;
-    }
+    if (isToday && !this.fileAt(this.dailyPath(day))) { await this.startToday(); return; } // so yesterday's open to-dos come too
     const file = await this.ensureDailyNote(day, isToday);
     await this.app.workspace.getLeaf(false).openFile(file);
   }
 
   // ---------- today stays single ----------
 
-  /** After Start today or the rollover: once today's note exists and has stopped changing, remove duplicates. */
-  async dedupeTodayWhenSettled() {
-    const path = this.dailyPath(this.moment());
-    let file = this.fileAt(path);
-    for (let waited = 0; !file && waited < NEW_NOTE_WAIT_MAX_MS; waited += 200) { await sleep(200); file = this.fileAt(path); }
-    if (!file) return;
-    await this.waitUntilQuiet(file);
-    await this.dedupeToday();
+  /** Start today: today's note (made from the template when missing), yesterday's open to-dos moved into its
+   *  Today, then opened. A second press while the first is still running does nothing. */
+  async startToday() {
+    if (this.startingToday) return;
+    this.startingToday = true;
+    try {
+      const today = this.moment();
+      const file = await this.ensureDailyNote(today, true);
+      const from = this.previousDailyNote(today);
+      const moved = from ? await this.carryOpenTasks(from, file) : 0;
+      await this.dedupeToday();
+      await this.app.workspace.getLeaf(false).openFile(file);
+      if (moved > 0) new Notice(`Start today: brought ${moved} open to-do${moved === 1 ? '' : 's'} from ${from.basename}.`);
+      if (this.app.plugins && this.app.plugins.enabledPlugins && this.app.plugins.enabledPlugins.has(ROLLOVER_PLUGIN)) {
+        new Notice('ORKA Helper: Start today now carries to-dos over itself. Turn off "Rollover Daily Todos" so it never happens twice.', 10000);
+      }
+    } finally {
+      this.startingToday = false;
+    }
+  }
+
+  /** The most recent daily note before `day`, or null. */
+  previousDailyNote(day) {
+    for (let back = 1; back <= LOOK_BACK_DAYS; back += 1) {
+      const file = this.fileAt(this.dailyPath(day.clone().subtract(back, 'days')));
+      if (file) return file;
+    }
+    return null;
+  }
+
+  /** Moves the open to-dos of one daily note into Today of another. Adds first and removes second, so a
+   *  failure part-way leaves a copy, never a lost to-do. Returns how many moved. */
+  async carryOpenTasks(fromFile, toFile) {
+    const units = openTasksToCarry((await this.app.vault.read(fromFile)).split('\n'));
+    if (units.length === 0) return 0;
+    let added = 0;
+    await this.app.vault.process(toFile, (text) => {
+      const result = addToToday(text.split('\n'), units);
+      added = result.added;
+      return added > 0 ? result.lines.join('\n') : text;
+    });
+    let removed = 0;
+    await this.app.vault.process(fromFile, (text) => {
+      const result = removeCarried(text.split('\n'), units); // the ones already in Today go too: they're there now
+      removed = result.removed;
+      return removed > 0 ? result.lines.join('\n') : text;
+    });
+    return removed;
   }
 
   /** Today's note changed. Unless someone is typing in it (an editor shows it), tidy it once it settles. */
@@ -2132,5 +2245,5 @@ Object.assign(module.exports, {
   resolveYear, parseDue, leadingDate, isOverdue, formatDue, insertDated, slugify, uniqueId, linkMarkdown,
   monthIndex, nextWeekHeading, settingsFrom, playChime, clampFocusMinutes, phaseSeconds, freshPhase, nextPhase,
   backgroundEntry, parseBackgroundEntry, upsertBackground, backgroundIdOf, withEye, plainBackground, fillTemplate, periodProgress,
-  eyeIdOf, dedupeTodaySection, jumpTargets, readOpened,
+  eyeIdOf, dedupeTodaySection, jumpTargets, readOpened, openTasksToCarry, addToToday, removeCarried,
 });

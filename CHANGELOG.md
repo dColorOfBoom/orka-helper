@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0 (December 2026)
+- Start today brings yesterday's unfinished to-dos into today's note by itself. Done, skipped and moved-on ones stay on their day. No rollover plugin needed.
+- Pressing Start today twice never doubles anything.
+- Older `Start today = daily-notes` buttons run the new Start today.
+
 ## 1.4.0 (December 2026)
 - Phone and iPad: one ORKA side pane with the calendar, Jump to (tap a heading to go there) and the focus timer.
 - Each device opens its panels once by itself, even when the vault syncs.
