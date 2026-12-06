@@ -873,3 +873,19 @@ test('Start today: an older Home button ("daily-notes, <rollover plugin>") works
   assert.deepEqual(opened, [DAY]);
   assert.ok(!notices.some((n) => /no command/.test(n)));
 });
+
+test('the calendar runs Start today only for today: another day just opens (or makes) its own note, nothing moves', async () => {
+  const YESTERDAY = '10 Today/2026/12/2026-12-02.md';
+  const files = { [YESTERDAY]: YESTERDAY_NOTE, [DAY]: TODAY_FROM_TEMPLATE };
+  const { helper } = startSetup(files);
+  let started = 0;
+  helper.startToday = async () => { started += 1; };
+  const made = [];
+  helper.ensureDailyNote = async (day, isToday) => { made.push(isToday); return new TFile(DAY); };
+  helper.moment = (date) => ({ isSame: () => !date, format: () => '' }); // a clicked date is never today here
+  helper.fileAt = () => null;                                          // and has no note yet
+  await helper.openDailyNote(new Date(2026, 11, 8));
+  assert.equal(started, 0);
+  assert.deepEqual(made, [false]);
+  assert.equal(files[YESTERDAY], YESTERDAY_NOTE);
+});
