@@ -2,13 +2,13 @@
 
 Newest Run entry first.
 
-## Run 2026-12-05 (evening): rendered checks for the theme (theme 1.3.8, not released)
+## Run 2026-12-05/06: rendered checks for the theme (theme 1.3.8)
 
 ### Asked
 the owner: build the plan under "Next run: rendered checks for the theme".
 
 ### Done
-All in the theme repo, on branch `rendered-checks` (two commits, not pushed):
+All in the theme repo:
 - **Fixtures.** Captured six panes from his vault on the PC (Obsidian 1.15.1) with a console script, after he allowed pasting in the developer console: the 12/4 daily note in reading and editing view, Home, Deck, and `_Tools/Vault Look callouts` (the policy callout's only home besides Home) in both views. Every letter became x and every digit 0 before anything left the vault; a check found no real words left. The capture script and an importer are in `test/capture/`. His tabs were closed again afterwards.
 - **Obsidian's own CSS.** The tests download Obsidian's release for the fixture's version from GitHub and read `app.css` out of it (checksum-checked) into `test/.cache`. It isn't committed, since it's Obsidian's. Dataview's styles (MIT) are vendored.
 - **Rendered checks** (`test/render.test.js`, Playwright with node:test): each pane in light and dark, at 1280 px and 390 px (phone body classes, `mod-visible` added as mobile Obsidian does). They check that eyes are at least 10×10, shown and not cut off; that circles are at least 16 px; that date chips aren't cut or over the eye; and that nothing pokes past the phone's edge. A first test per pane checks the test page draws the same eye and circle sizes the live app drew. It does.
@@ -22,7 +22,8 @@ All in the theme repo, on branch `rendered-checks` (two commits, not pushed):
 - `npm test`: 118 pass, 0 fail (with `CHROME_PATH=/usr/bin/google-chrome` in the cloud workspace).
 
 ### Next
-- the owner to say ship it. Then merge `rendered-checks` into `main` and push (releases theme 1.3.8). Then back up and copy theme.css and manifest.json into the vault, and add the Vault Log line.
+- Shipped on 12/6 after the owner said yes. Both repos were pushed to `main`. GitHub's Release and Test workflows both passed, so the rendered checks run in CI too. Release 1.3.8 is up. The vault theme was backed up to `99 Archive/DELETE ME/backup before theme 1.3.8 2026-12-06`, 1.3.8 was copied in, and the Vault Log has a line.
+- Reload Obsidian (or switch the theme off and on) to load 1.3.8. Nothing should look different.
 - The helper's `main.js` still counts `Dots#^` links as eyes (`BACKGROUND_NAMES`). By the new rule, that can go in the next helper change.
 - The phone and iPad parts of helper 1.4.0 are still untried on a device.
 
@@ -30,7 +31,6 @@ All in the theme repo, on branch `rendered-checks` (two commits, not pushed):
 - The phone variant is the PC's page with phone body classes, not a capture from the phone. Mobile Obsidian's page structure differs in places, such as the drawers and the header. A capture from the iPhone would settle it, but the console isn't reachable there without remote debugging.
 - Hover states and panes without a fixture (index pages, the newspaper pages, side panes) aren't covered by the checks or by same-look.
 - Fonts that app.css loads from inside the app are missing in the test page, so text widths can differ slightly from the app. The size checks don't depend on them.
-- The test workflow has not run on GitHub yet. It runs on the first push.
 
 ## Run 2026-12-05: the eye in reading view, release notes (theme 1.3.7)
 
