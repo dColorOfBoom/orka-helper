@@ -889,3 +889,35 @@ test('the calendar runs Start today only for today: another day just opens (or m
   assert.deepEqual(made, [false]);
   assert.equal(files[YESTERDAY], YESTERDAY_NOTE);
 });
+
+// ---------- 1.5.1: Half done on Deck moves to Waiting too ----------
+
+test('Half done on Deck (This week, Later dates) moves the to-do to Waiting; one already in Waiting stays put', async () => {
+  const files = { [DECK]: deckText };
+  const helper = setup(files);
+  await helper.setStatus(place(DECK, 3, 'a'), '/');                        // This week
+  let deck = files[DECK].split('\n');
+  assert.equal(deck[deck.indexOf('## This week') + 1], '');
+  assert.equal(deck[deck.indexOf('## Waiting') + 1], '- [/] a');
+  assert.match(notices.join('\n'), /Half done: moved to Waiting/);
+
+  const later = deck.indexOf('- [ ] **Sat 12/5** call Olush');
+  await helper.setStatus(place(DECK, later, 'sat125callolush'), '/');       // Later dates (Home's Coming up)
+  deck = files[DECK].split('\n');
+  assert.ok(!deck.slice(deck.indexOf('## Later dates')).includes('- [ ] **Sat 12/5** call Olush'));
+  assert.ok(deck.slice(deck.indexOf('## Waiting'), deck.indexOf('## Whenever')).includes('- [/] **Sat 12/5** call Olush'));
+
+  notices.length = 0;
+  const waitingLine = deck.indexOf('- [/] a');
+  const before = files[DECK];
+  await helper.setStatus(place(DECK, waitingLine, 'a'), '/');               // already in Waiting: nothing moves
+  assert.equal(files[DECK], before);
+  assert.ok(!notices.some((n) => /moved to Waiting/.test(n)));
+});
+
+test('sectionNameAt names the "##" section a line sits in', () => {
+  const lines = ['# Deck', '## This week', '- [ ] a', '### sub', '- [ ] b', '## Waiting', '- [/] c'];
+  assert.equal(H.sectionNameAt(lines, 0), null);
+  assert.equal(H.sectionNameAt(lines, 4), 'This week');
+  assert.equal(H.sectionNameAt(lines, 6), 'Waiting');
+});

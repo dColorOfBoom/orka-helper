@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.1 (December 2026)
+- Half done on Deck (This week, Next week, Whenever, Later dates, and Home's Coming up) moves the to-do to Waiting, as it already did in today's note.
+
 ## 1.5.0 (December 2026)
 - Start today brings yesterday's unfinished to-dos into today's note by itself. Done, skipped and moved-on ones stay on their day. No rollover plugin needed.
 - Pressing Start today twice never doubles anything.

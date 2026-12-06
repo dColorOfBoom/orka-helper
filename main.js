@@ -9,7 +9,7 @@
  *
  * 2. The to-do menu. Right-click anywhere on a to-do (reading view, Live Preview, Dataview lists) to set its
  *    status, send it to Today, Deck, Waiting or a date, set its lane, or add a background note.
- *    Marking a to-do in today's note Half done moves it to Waiting.
+ *    Marking a to-do Half done in today's note or on Deck (outside Waiting) moves it to Waiting.
  *
  * 3. Background. "Add background…" writes a short entry into the Background note and puts a small eye at the
  *    end of the to-do. Hovering the eye shows the entry.
@@ -158,6 +158,15 @@ function sectionRange(lines, name) {
   let end = start + 1;
   while (end < lines.length && !/^#{1,2}\s/.test(lines[end])) end += 1;
   return [start + 1, end];
+}
+
+/** The name of the "##" section that line `index` sits in ("Waiting"), or null above the first one. */
+function sectionNameAt(lines, index) {
+  for (let i = index; i >= 0; i -= 1) {
+    const m = /^##\s+(.+?)\s*$/.exec(lines[i]);
+    if (m) return m[1];
+  }
+  return null;
 }
 
 /** Where a new line goes in "## name": just after its last list line; with no list yet, after its last
@@ -889,10 +898,19 @@ class VaultLookHelper extends Plugin {
     });
     if (!changed) { new Notice('ORKA Helper: that to-do moved. Try again.'); return; }
 
-    // Half done in today's note: it moves to Waiting, so Today shows only what's left.
-    if (character === '/' && place.file.path === this.dailyPath(this.moment()) && this.fileAt(DECK_PATH)) {
+    // Half done in today's note or anywhere on Deck (This week, Next week, Whenever, Later dates, so also Home's
+    // Coming up): it moves to Waiting, so those lists show only what's left. One already in Waiting stays.
+    if (character === '/' && this.fileAt(DECK_PATH) && await this.halfDoneMovesToWaiting(place)) {
       if ((await this.moveTask(place, { to: 'waiting', quiet: true })) === 'moved') new Notice('Half done: moved to Waiting.');
     }
+  }
+
+  async halfDoneMovesToWaiting(place) {
+    if (place.file.path === this.dailyPath(this.moment())) return true;
+    if (place.file.path !== DECK_PATH) return false;
+    const lines = (await this.app.vault.read(place.file)).split('\n');
+    const line = this.locateTask(lines, place.line, place.key);
+    return line !== -1 && sectionNameAt(lines, line) !== SECTION.waiting;
   }
 
   async setLane(place, tag) {
@@ -2245,5 +2263,5 @@ Object.assign(module.exports, {
   resolveYear, parseDue, leadingDate, isOverdue, formatDue, insertDated, slugify, uniqueId, linkMarkdown,
   monthIndex, nextWeekHeading, settingsFrom, playChime, clampFocusMinutes, phaseSeconds, freshPhase, nextPhase,
   backgroundEntry, parseBackgroundEntry, upsertBackground, backgroundIdOf, withEye, plainBackground, fillTemplate, periodProgress,
-  eyeIdOf, dedupeTodaySection, jumpTargets, readOpened, openTasksToCarry, addToToday, removeCarried,
+  eyeIdOf, sectionNameAt, dedupeTodaySection, jumpTargets, readOpened, openTasksToCarry, addToToday, removeCarried,
 });

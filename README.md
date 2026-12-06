@@ -22,7 +22,7 @@ Settings → Community plugins → Browse → search **ORKA Helper** → Install
 <summary><b>Everything it does</b></summary>
 
 - **Section letters.** ORKA letters every `##` heading (A, B, C) and every `###` under it (A.1, A.2). The helper keeps the count right on long notes.
-- **To-do menu.** Works in reading view, Live Preview and Dataview lists. Statuses: To do, Done, Half done, Skipped, Moved on, Important, Question. It also sets a lane, adds background, and moves the to-do to Today, Deck, Waiting or a date. Half done in today's note moves the to-do to Waiting.
+- **To-do menu.** Works in reading view, Live Preview and Dataview lists. Statuses: To do, Done, Half done, Skipped, Moved on, Important, Question. It also sets a lane, adds background, and moves the to-do to Today, Deck, Waiting or a date. Half done in today's note or anywhere on Deck (so also Home's Coming up) moves the to-do to Waiting.
 - **Background.** "Background…" writes one or two lines into a Background note and puts a small eye at the end of the to-do. On a phone or iPad, tap the to-do (or its eye) to read the entry in a popover, tap the words to open the entry, or Go to note when the to-do lives in another note.
 - **Overdue dates turn red** in a Later dates list. It reads `**Sat 12/5**`, `**Week of 12/7**`, `**Mid-December**`, ranges and years.
 - **Home panels.** Panel titles open their notes; `+` adds a to-do there.

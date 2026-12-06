@@ -2,6 +2,28 @@
 
 Newest Run entry first.
 
+## Run 2026-12-06 (later): Half done on Deck moves to Waiting (helper 1.5.1, NOT PUSHED)
+
+### Asked
+Marking a to-do Half done moved it to Waiting only in today's note. the owner wants the same on Deck and on the dated list (Home's Coming up reads Deck's Later dates). He said to hold off pushing to GitHub: it ships with the next fix, and it must stay tracked.
+
+### Done
+- `setStatus`: Half done moves the to-do to Waiting when it sits in today's note or anywhere on Deck except Waiting itself (new `halfDoneMovesToWaiting`, new pure `sectionNameAt`). One already in Waiting stays put.
+- Two new tests; `node --test`: 64 pass, 0 fail.
+- Manifest 1.5.1, CHANGELOG and README updated.
+- Installed in the vault (backup in `99 Archive/DELETE ME/backup before helper 1.5.1 2026-12-06`). Deck's Waiting line now reads "Marking a to-do Half done in Today or on Deck moves it here."
+- Tracked in three places:
+  - a to-do at the end of Deck's Whenever: "ORKA Helper 1.5.1 … push it to GitHub with the next ORKA fix";
+  - a Vault Log line marked "Not on GitHub yet";
+  - this entry, in a local commit on `main` in the cloud workspace only.
+
+### Next
+- **Push before anything else.** At the next ORKA fix, push 1.5.1 with it. If this workspace is gone, the 1.5.1 code is the vault's installed `.obsidian/plugins/orka-helper/main.js`. Copy it into the repo and re-add this entry, the CHANGELOG line, the README line and the tests (the tests are written out in this entry's commit only, so re-write them from the description above).
+- the owner: switch ORKA Helper off and on (or restart Obsidian) to load 1.5.1.
+
+### Uncertain
+- A dated Later dates to-do keeps its bold date when it moves to Waiting, so the chip shows there too. It looked right to keep it.
+
 ## Run 2026-12-06: Start today carries to-dos over itself (helper 1.5.0)
 
 ### Asked
