@@ -2,7 +2,7 @@
 
 Newest Run entry first.
 
-## Run 2026-12-06 (later): Half done on Deck moves to Waiting (helper 1.5.1, NOT PUSHED)
+## Run 2026-12-06 (later): Half done on Deck moves to Waiting (helper 1.5.1)
 
 ### Asked
 Marking a to-do Half done moved it to Waiting only in today's note. the owner wants the same on Deck and on the dated list (Home's Coming up reads Deck's Later dates). He said to hold off pushing to GitHub: it ships with the next fix, and it must stay tracked.
@@ -18,7 +18,7 @@ Marking a to-do Half done moved it to Waiting only in today's note. the owner wa
   - this entry, in a local commit on `main` in the cloud workspace only.
 
 ### Next
-- **Push before anything else.** At the next ORKA fix, push 1.5.1 with it. If this workspace is gone, the 1.5.1 code is the vault's installed `.obsidian/plugins/orka-helper/main.js`. Copy it into the repo and re-add this entry, the CHANGELOG line, the README line and the tests (the tests are written out in this entry's commit only, so re-write them from the description above).
+- Pushed on 12/6 when the owner said to push everything. The release workflow publishes 1.5.1. The Deck to-do is ticked, and the Vault Log line says it's on GitHub.
 - the owner: switch ORKA Helper off and on (or restart Obsidian) to load 1.5.1.
 
 ### Uncertain
