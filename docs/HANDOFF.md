@@ -2,6 +2,27 @@
 
 Newest Run entry first.
 
+## Run 2026-12-07: Reading Room covers stay as drawn at night (theme 1.3.9)
+
+### Asked
+All seventeen Reading Room covers were redone on 12/7 in one shared frame: thirteen drawn scenes and four traced from public-domain pictures. In dark mode the theme flipped every SVG on newspaper and clipping pages, so the traced four showed as photo negatives. the owner asked for the theme fix, and for it to go to GitHub.
+
+### Done
+- Theme only; the helper did not change. One rule in `theme.css`: SVGs kept in a folder named `reading-room` are left as drawn at night. SVG line drawings kept anywhere else still flip.
+- New `test/covers.test.js` in the theme repo: six rendered checks, seen failing (three cover cases) before the fix. `npm test`: 124 pass, 0 fail. `npm run same-look`: no element differs.
+- Theme manifest 1.3.9, CHANGELOG entry, one README row. Pushed to `main`; the Test and Release runs passed and release 1.3.9 is published.
+- Vault: `theme.css` and `manifest.json` match the release (same hashes). Backup in `99 Archive/DELETE ME/backup before cover invert fix 2026-12-07`. Vault Log line added; the Deck to-do is ticked.
+- The cover recipe (frame, shelf colours, drawn or traced) is in the vault at `_Tools/Attachments/reading-room/reading-room.md`.
+
+### Next
+- the owner: look at the Reading Room in dark mode in Obsidian. It was checked in headless Chromium, not in the app.
+- No fixture exists for a clipping or the Reading Room page. Capture one (`orkaCap`) if those pages get more rules.
+
+### Uncertain
+- The rule keys on the folder name `reading-room`. That fits the vault. A public user with covers in another folder gets the old flip. A Style Setting or a second folder name may be wanted later.
+- Eight archived clippings still use the old line-art covers from that folder. Those now show dark on dark at night.
+- Left as drawn, the covers are light patches on the chocolate page. Not dimmed. Taste call for the owner once he has seen it.
+
 ## Run 2026-12-06 (later): Half done on Deck moves to Waiting (helper 1.5.1)
 
 ### Asked
