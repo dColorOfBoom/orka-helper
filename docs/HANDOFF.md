@@ -5,7 +5,7 @@ Newest Run entry first.
 ## Run 2026-12-07: Reading Room covers stay as drawn at night (theme 1.3.9)
 
 ### Asked
-All seventeen Reading Room covers were redone on 12/7 in one shared frame: thirteen drawn scenes and four traced from public-domain pictures. In dark mode the theme flipped every SVG on newspaper and clipping pages, so the traced four showed as photo negatives. the owner asked for the theme fix, and for it to go to GitHub.
+All seventeen Reading Room covers were redone on 12/7 in one shared frame: thirteen drawn scenes and four traced from public-domain pictures. In dark mode the theme flipped every SVG on newspaper and clipping pages, so the traced four showed as photo negatives. The owner asked for the theme fix, and for it to go to GitHub.
 
 ### Done
 - Theme only; the helper did not change. One rule in `theme.css`: SVGs kept in a folder named `reading-room` are left as drawn at night. SVG line drawings kept anywhere else still flip.
@@ -15,7 +15,7 @@ All seventeen Reading Room covers were redone on 12/7 in one shared frame: thirt
 - The cover recipe (frame, shelf colours, drawn or traced) is in the vault at `_Tools/Attachments/reading-room/reading-room.md`.
 
 ### Next
-- the owner: look at the Reading Room in dark mode in Obsidian. It was checked in headless Chromium, not in the app.
+- The owner: look at the Reading Room in dark mode in Obsidian. It was checked in headless Chromium, not in the app.
 - No fixture exists for a clipping or the Reading Room page. Capture one (`orkaCap`) if those pages get more rules.
 
 ### Uncertain
@@ -26,7 +26,7 @@ All seventeen Reading Room covers were redone on 12/7 in one shared frame: thirt
 ## Run 2026-12-06 (later): Half done on Deck moves to Waiting (helper 1.5.1)
 
 ### Asked
-Marking a to-do Half done moved it to Waiting only in today's note. the owner wants the same on Deck and on the dated list (Home's Coming up reads Deck's Later dates). He said to hold off pushing to GitHub: it ships with the next fix, and it must stay tracked.
+Marking a to-do Half done moved it to Waiting only in today's note. The owner wants the same on Deck and on the dated list (Home's Coming up reads Deck's Later dates). He said to hold off pushing to GitHub: it ships with the next fix, and it must stay tracked.
 
 ### Done
 - `setStatus`: Half done moves the to-do to Waiting when it sits in today's note or anywhere on Deck except Waiting itself (new `halfDoneMovesToWaiting`, new pure `sectionNameAt`). One already in Waiting stays put.
@@ -40,7 +40,7 @@ Marking a to-do Half done moved it to Waiting only in today's note. the owner wa
 
 ### Next
 - Pushed on 12/6 when the owner said to push everything. The release workflow publishes 1.5.1. The Deck to-do is ticked, and the Vault Log line says it's on GitHub.
-- the owner: switch ORKA Helper off and on (or restart Obsidian) to load 1.5.1.
+- The owner: switch ORKA Helper off and on (or restart Obsidian) to load 1.5.1.
 
 ### Uncertain
 - A dated Later dates to-do keeps its bold date when it moves to Waiting, so the chip shows there too. It looked right to keep it.
@@ -48,7 +48,7 @@ Marking a to-do Half done moved it to Waiting only in today's note. the owner wa
 ## Run 2026-12-06: Start today carries to-dos over itself (helper 1.5.0)
 
 ### Asked
-the owner turned off Rollover Daily Todos, and Start today broke. ORKA is sold as "the theme, ORKA Helper and Dataview", but Start today depended on a third plugin that buyers are never told about. He chose to write our own rollover rather than copy theirs (it's MIT, but ours fits the Helper). It should be one button that does what it needs to every time, and pressing it twice should never double anything.
+The owner turned off Rollover Daily Todos, and Start today broke. ORKA is sold as "the theme, ORKA Helper and Dataview", but Start today depended on a third plugin that buyers are never told about. He chose to write our own rollover rather than copy theirs (it's MIT, but ours fits the Helper). It should be one button that does what it needs to every time, and pressing it twice should never double anything.
 
 ### Done
 - **Start today** (command `orka-helper:start-today`):
@@ -79,7 +79,7 @@ the owner turned off Rollover Daily Todos, and Start today broke. ORKA is sold a
 
 ### Next
 - Published on 12/6 at the owner's word: both repos were pushed to `main`, and the helper's release workflow publishes 1.5.0.
-- the owner: turn off Rollover Daily Todos, then press Start today tomorrow morning and check Today.
+- The owner: turn off Rollover Daily Todos, then press Start today tomorrow morning and check Today.
 - The helper still counts old `Dots#^` links as eyes (`BACKGROUND_NAMES`). That can go in the next helper change.
 - The phone and iPad parts of 1.4.0 are still untried on a device.
 
@@ -90,7 +90,7 @@ the owner turned off Rollover Daily Todos, and Start today broke. ORKA is sold a
 ## Run 2026-12-05/06: rendered checks for the theme (theme 1.3.8)
 
 ### Asked
-the owner: build the plan under "Next run: rendered checks for the theme".
+The owner: build the plan under "Next run: rendered checks for the theme".
 
 ### Done
 All in the theme repo:
@@ -120,7 +120,7 @@ All in the theme repo:
 ## Run 2026-12-05: the eye in reading view, release notes (theme 1.3.7)
 
 ### Asked
-the owner: the eye shows on Home but not inside a note (Deck, Waiting, the daily note) in reading view, on the PC too. Also: why is Claude listed as a co-author on GitHub, and why do release descriptions only say the version?
+The owner: the eye shows on Home but not inside a note (Deck, Waiting, the daily note) in reading view, on the PC too. Also: why is Claude listed as a co-author on GitHub, and why do release descriptions only say the version?
 
 ### Done
 - **Found the cause on his PC** (looked at the live element in Obsidian's developer tools):
@@ -130,7 +130,7 @@ the owner: the eye shows on Home but not inside a note (Deck, Waiting, the daily
   - Fix: the eye's width and height are px `!important`, and its top in that column is in rem. Theme 1.3.7, with a test.
   - Checked live in the vault: the eyes show in the right column, faded on done to-dos.
 - **Release notes:** both release workflows now use the version's CHANGELOG section as the release description (`awk` over `## <version>`).
-- **Co-author line:** it comes from this environment's default commit trailer. the owner didn't choose either way, so it stays for now. Adding a line to CLAUDE.md would drop it.
+- **Co-author line:** it comes from this environment's default commit trailer. The owner didn't choose either way, so it stays for now. Adding a line to CLAUDE.md would drop it.
 
 - **Later the same day:**
   - Theme 1.3.7 and the workflow change were pushed and released.
@@ -169,7 +169,7 @@ Plan:
 Phone and iPad round, with tests for each part:
 1. On a phone or iPad, one "ORKA" side-pane view that stacks the Calendar, Jump to (headings of the active note; tap one to scroll there) and the focus timer. No Progress and no backlinks. The PC keeps its separate panels.
 2. Remember which panels each device has opened in local storage, not in data.json, so a second device that syncs the vault still opens them on its own first start.
-3. Touch: tapping a to-do's eye shows a small popover with its Background entry and an Open link, instead of jumping to the note. Desktop hover is unchanged. the owner added that in the note itself (today's note, Deck, Coming up, Waiting) the phone shows no eye, so he can't reach the background there. On Home he can see it. His idea: tap the to-do itself (not the checkbox) to get a choice of going to the note or reading the background. Better still, show the background straight away with Go to note under it, so he reads first and then decides.
+3. Touch: tapping a to-do's eye shows a small popover with its Background entry and an Open link, instead of jumping to the note. Desktop hover is unchanged. The owner added that in the note itself (today's note, Deck, Coming up, Waiting) the phone shows no eye, so he can't reach the background there. On Home he can see it. His idea: tap the to-do itself (not the checkbox) to get a choice of going to the note or reading the background. Better still, show the background straight away with Go to note under it, so he reads first and then decides.
 4. After Start today or the rollover, remove exact duplicate unchecked to-dos under `## Today` in today's note, so two devices starting the same day can't double the list. (On 12/4 his Today came back with every line three times.)
 5. Copy the "Phone and iPad round 2 (12/4)" block from the end of the vault's ORKA theme.css into the theme repo.
 
@@ -179,7 +179,7 @@ Phone and iPad round, with tests for each part:
 - **Per device:** `OPENED_KEY` lives in `app.saveLocalStorage` (vault-scoped; falls back to `window.localStorage` keyed by app id before Obsidian 1.8.7). A panel that's already open counts as opened. The old `calendarShown`/`focusShown`/`progressShown` keys are dropped from data.json, with one save at load. On mobile, opening the ORKA pane for the first time detaches any separate calendar, timer or Progress panes. On mobile the calendar and timer commands open the ORKA pane, and the Progress command isn't registered.
 - **Tap popover** (mobile only, capture-phase `click`; plus `mousedown` held back on eyes):
   - An eye anywhere opens it: reading view, Dataview, and editing view, where the line is read from CodeMirror (`posAtDOM`).
-  - A to-do row in reading view or a Dataview list opens it when the to-do has a background, or when it lives in another note (Home). It holds the entry text, which opens the entry in Background when tapped, then **Go to note** (only from another note). the owner chose that the words themselves are the link rather than a separate button.
+  - A to-do row in reading view or a Dataview list opens it when the to-do has a background, or when it lives in another note (Home). It holds the entry text, which opens the entry in Background when tapped, then **Go to note** (only from another note). The owner chose that the words themselves are the link rather than a separate button.
   - Checkbox, other links and editing view's own lines are untouched, because typing needs those taps.
   - The listener stops propagation, so Dataview's own tap-to-jump no longer fires on Home's rows. Go to note replaces it.
 - **Dedupe** (`dedupeTodaySection`): removes a top-level `- [ ]` to-do under `## Today` when its line and sub-lines, trailing spaces aside, are identical to one above it. Done, half-done and blank to-dos stay, and so does every other section. Three triggers:
@@ -190,7 +190,7 @@ Phone and iPad round, with tests for each part:
 ### Done
 - Helper: all of the above, plus `styles.css` for the pane, Jump to and the popover. The README and CHANGELOG are updated, the manifest is at 1.4.0, and CLAUDE.md is new. `node --test`: 55 pass, 0 fail (14 new).
 - Theme: the 12/4 block copied verbatim, plus the older vault-only phone block above it (it paints the app's backdrop, and the 12/4 block paints the note page, so they don't clash). The repo theme now equals the vault theme, plus the helper 1.4 styles. The manifest is at 1.3.6 and the CHANGELOG is updated. `node --test`: 3 pass (2 new: braces balance; the new selectors are present).
-- the owner said ship it. Both repos were pushed to `main`, and both release workflows succeeded (helper 1.4.0, theme 1.3.6). The vault copies were backed up, then replaced.
+- The owner said ship it. Both repos were pushed to `main`, and both release workflows succeeded (helper 1.4.0, theme 1.3.6). The vault copies were backed up, then replaced.
 
 ### Next
 - Try each part on the iPhone and the iPad: the ORKA pane, Jump to, a row tap on Home and in today's note, an eye tap in editing view, and Start today on two devices.

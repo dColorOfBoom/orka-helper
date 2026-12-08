@@ -15,6 +15,7 @@ Start every run by reading this file and the top Run entry in `docs/HANDOFF.md`.
 - Every entry point is wrapped in `guard()`. Drawing jobs fail quietly, to the console only; actions show a notice.
 - Anything that differs per device (which panels a device has opened) lives in `app.saveLocalStorage`, never in `data.json`, because data.json syncs.
 - Phone and iPad (`Platform.isMobile`) get one ORKA pane (calendar, Jump to, timer) and the tap popover. The PC keeps separate panels and hover.
+- Never write the owner's real name, or a path from the owner's PC, anywhere in this repo (files, commit messages, the run log). Say "the owner" and "the vault".
 - Comments and UI text are plain English, short sentences, no jargon.
 - New behaviour gets a test. Never claim a test passed without running it.
 
