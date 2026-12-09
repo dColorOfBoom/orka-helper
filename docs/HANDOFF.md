@@ -2,6 +2,25 @@
 
 Newest Run entry first.
 
+## Run 2026-12-08: the owner's name and PC path taken out of both repos
+
+### Asked
+Both repos are public, and both carried the owner's first name and the vault's PC path: one line in each `CLAUDE.md` and 19 lines of this log. The owner wants neither in anything public.
+
+### Done
+- Both `CLAUDE.md` files: the opening sentence no longer holds the name or the path, and Conventions gains a rule that keeps both out from here on.
+- This log: every mention now reads "the owner".
+- No shipped file changed, so no version bump and no release. Helper `node --test`: 64 pass, 0 fail. Pushed to `main` in both repos.
+- Checked: Obsidian's store lists give the author as the GitHub handle only, and every commit author in both repos is the handle's no-reply address or Claude.
+
+### Next
+- Old commits and the release tags still hold the old lines. A rewritten history was built and checked in the cloud workspace: no commit holds the name or the path, and the shipped files at every tag are byte-identical. Pushing it replaces `main` and re-points every tag, so it waits for the owner's explicit yes.
+- Backups of both repos as they were are in the vault, in `99 Archive/DELETE ME/backup before ORKA repo history rewrite 2026-12-08`.
+
+### Uncertain
+- After a rewrite GitHub can still serve an old commit to someone who has its hash, until GitHub clears it. Only GitHub Support can force that.
+- The rewrite removes the signature from commits made on GitHub's site, so they lose their "Verified" mark.
+
 ## Run 2026-12-07: Reading Room covers stay as drawn at night (theme 1.3.9)
 
 ### Asked
