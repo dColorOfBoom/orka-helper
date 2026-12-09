@@ -19,7 +19,7 @@ Both repos are public, and both carried the owner's first name and the vault's P
 
 ### Uncertain
 - After a rewrite GitHub can still serve an old commit to someone who has its hash, until GitHub clears it. Only GitHub Support can force that.
-- The rewrite removes the signature from commits made on GitHub's site, so they lose their "Verified" mark.
+- Every commit in both repos is signed (13 here, 10 in the theme). The rewrite removes those signatures, so the commits lose their "Verified" mark.
 
 ## Run 2026-12-07: Reading Room covers stay as drawn at night (theme 1.3.9)
 
