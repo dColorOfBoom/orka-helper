@@ -14,7 +14,8 @@ Both repos are public, and both carried the owner's first name and the vault's P
 - Checked: Obsidian's store lists give the author as the GitHub handle only, and every commit author in both repos is the handle's no-reply address or Claude.
 
 ### Next
-- Old commits and the release tags still hold the old lines. A rewritten history was built and checked in the cloud workspace: no commit holds the name or the path, and the shipped files at every tag are byte-identical. Pushing it replaces `main` and re-points every tag, so it waits for the owner's explicit yes.
+- Later on 12/8, with the owner's yes, `main` in both repos was replaced by a rewritten history in which no commit holds the name or the path. The shipped files at every tag are byte-identical in it.
+- The release tags (4 here, 5 in the theme) still point at the old commits: this workspace is not allowed to move tags. A script on the owner's PC re-points them; until it has run, the old lines can still be reached through the tags.
 - Backups of both repos as they were are in the vault, in `99 Archive/DELETE ME/backup before ORKA repo history rewrite 2026-12-08`.
 
 ### Uncertain
