@@ -2,6 +2,26 @@
 
 Newest Run entry first.
 
+## Run 2026-12-10: double-click to edit (helper 1.6.0, on a branch)
+
+### Asked
+Double-click a spot in reading view to land in editing view with the cursor there; pick how to get back; keep word selection where possible; a setting to turn it off; check the phone's own double tap. Study Precise Reading Edit (MIT) for behaviour only; skip Click to Edit. Branch only: no merge, no release.
+
+### Done
+- Branch `feature/double-click-to-edit`. New pure functions `readableSource`, `locateClick`, `wordAround`, `offsetToPos`: the rendered text around the click is matched in the section's Markdown and must match once; otherwise the note stays in reading view.
+- The clicked word comes selected into the editor. Alt, Shift or Ctrl + double-click keeps native selection. Links, tags, embeds, buttons, Dataview, callout titles keep their own click. Steps aside if Precise Reading Edit or Click to Edit is on.
+- Esc goes back to reading view (CodeMirror keymap, Prec.high). Stands aside for suggest popups, menus, modals, several cursors and Vim keys. Ctrl+E unchanged.
+- First settings tab (`OrkaSettingTab`): Double-click to edit, Esc goes back to reading view. Both default on.
+- Computer only. Obsidian's own phone double tap (mobile 1.11+) opens the editor with the cursor at the top of the note (seen in mobile emulation).
+- Tests: 5 new; `node --test` 69 pass, 0 fail. Checked in Obsidian 1.15.1 (Linux, scripted real double-clicks) on a copy of the demo vault.
+- Manifest 1.6.0, CHANGELOG, README. Installed in the demo vault, previous copy backed up in its `99 Archive/DELETE ME`.
+
+### Next
+- The owner tries it in the demo vault, then merges (merging releases 1.6.0) and installs in the vault per Releasing.
+
+### Uncertain
+- Not run on Windows or a real phone. Once, the first Esc right after a live plugin reload did nothing; not seen again.
+
 ## Run 2026-12-08: the owner's name and PC path taken out of both repos
 
 ### Asked
