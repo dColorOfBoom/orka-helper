@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0 (December 2026)
+- Double-click text in reading view to edit it: the editor opens with that word selected. If ORKA can't tell the spot for sure, the note stays in reading view.
+- Esc goes back to reading view. Ctrl+E still works.
+- A settings page, with a switch for each.
+
 ## 1.5.1 (December 2026)
 - Half done on Deck (This week, Next week, Whenever, Later dates, and Home's Coming up) moves the to-do to Waiting, as it already did in today's note.
 

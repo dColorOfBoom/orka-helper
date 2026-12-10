@@ -10,6 +10,7 @@ const fakeObsidian = {
   Menu: class { addItem() { return this; } addSeparator() { return this; } showAtMouseEvent() {} },
   Modal: class { constructor(app) { this.app = app; } open() {} close() {} },
   Setting: class {},
+  PluginSettingTab: class { constructor(app, plugin) { this.app = app; this.plugin = plugin; } },
   ItemView: class { constructor(leaf) { this.leaf = leaf; } },
   Notice: class { constructor(message) { notices.push(message); } },
   TFile,
@@ -405,12 +406,12 @@ test('a chime that fails still leaves the glow, the notice, the notification and
 });
 
 test('saved settings: unreadable data gives the defaults; the old synced panel flags are dropped', async () => {
-  assert.deepEqual(H.settingsFrom(null), { chime: 'two-note', muted: false, focusMinutes: 25, classic: false });
+  assert.deepEqual(H.settingsFrom(null), { chime: 'two-note', muted: false, focusMinutes: 25, classic: false, doubleClickEdit: true, escToReading: true });
   assert.deepEqual(H.settingsFrom('oops'), H.settingsFrom(null));
   assert.deepEqual(H.settingsFrom([1]), H.settingsFrom(null));
   assert.deepEqual(H.settingsFrom({ chime: 'kazoo', muted: 'yes' }), H.settingsFrom(null));
   assert.deepEqual(H.settingsFrom({ chime: 'bell', muted: true, calendarShown: true, focusShown: true, progressShown: false }),
-    { chime: 'bell', muted: true, focusMinutes: 25, classic: false });
+    { chime: 'bell', muted: true, focusMinutes: 25, classic: false, doubleClickEdit: true, escToReading: true });
 
   const helper = setup({});
   helper.loadData = async () => { throw new SyntaxError('Unexpected end of JSON input'); };
@@ -920,4 +921,53 @@ test('sectionNameAt names the "##" section a line sits in', () => {
   assert.equal(H.sectionNameAt(lines, 0), null);
   assert.equal(H.sectionNameAt(lines, 4), 'This week');
   assert.equal(H.sectionNameAt(lines, 6), 'Waiting');
+});
+
+// ---------- double-click to edit ----------
+
+const SHED = ['# Garden Shed', '', '## Plan', 'A small **timber** shed at the end of the [[Garden|garden]], 2 by 3 metres.', '',
+  '- [x] Get quotes for timber', '  - [ ] ask the yard about *offcuts*', '- [/] Choose the roof felt', '',
+  '> [!question] Windows', '> One large window, or two small ones?', '', '| Part | Cost |', '| --- | --- |', '| Felt | 40 |', ''].join('\n');
+/** Click `word` inside the rendered block `rendered` (two letters in); the note offset it lands on, or null. */
+const clickAt = (rendered, word, note = SHED) => H.locateClick(rendered, rendered.indexOf(word) + 2, H.readableSource(note));
+const wordAt = (offset, note = SHED) => (offset === null ? null : note.slice(...H.wordAround(note, offset)));
+
+test('double-click: a word in plain, bold, linked, list, callout and table text lands on that word', () => {
+  const para = 'A small timber shed at the end of the garden, 2 by 3 metres.';
+  assert.equal(wordAt(clickAt(para, 'timber')), 'timber');
+  assert.equal(wordAt(clickAt(para, 'garden')), 'garden');            // the alias of [[Garden|garden]]
+  assert.equal(wordAt(clickAt(para, 'metres')), 'metres');
+  assert.equal(wordAt(clickAt('Plan', 'Plan')), 'Plan');               // a heading
+  assert.equal(wordAt(clickAt('Get quotes for timber', 'quotes')), 'quotes');
+  assert.equal(wordAt(clickAt('ask the yard about offcuts', 'offcuts')), 'offcuts');
+  assert.equal(wordAt(clickAt('One large window, or two small ones?', 'window')), 'window');
+  assert.equal(wordAt(clickAt('Felt', 'Felt')), 'Felt');               // a table cell
+});
+
+test('double-click: the same words twice are told apart by what is around them', () => {
+  const twice = ['Order timber today.', '', 'Return the timber tomorrow.'].join('\n');
+  const offset = clickAt('Return the timber tomorrow.', 'timber', twice);
+  assert.equal(offset, twice.lastIndexOf('timber') + 2);
+});
+
+test('double-click: text missing from the Markdown, or shown twice word for word, gives no spot', () => {
+  assert.equal(clickAt('Something that is not in the note', 'not'), null);
+  const same = ['Water the seedlings', '', 'Water the seedlings'].join('\n');
+  assert.equal(clickAt('Water the seedlings', 'seedlings', same), null);
+  assert.equal(H.locateClick('   ', 1, H.readableSource(SHED)), null);
+});
+
+test('double-click: places are note-wide when only one section is read', () => {
+  const section = 'One large window';
+  const start = SHED.indexOf(section);
+  const offset = H.locateClick(section, 10, H.readableSource(section, start));
+  assert.equal(SHED.slice(offset, offset + 6), 'window');
+  assert.deepEqual(H.offsetToPos(SHED, offset), { line: 10, ch: 12 });
+});
+
+test('double-click: hidden Markdown (comments, block ids, embeds, escapes) is skipped', () => {
+  const note = 'Fix the gate %%money%% latch ![[photo.png]] now \\*really\\* ^gate';
+  const readable = H.readableSource(note);
+  assert.equal(readable.text.trim(), 'Fix the gate latch now *really*');
+  assert.equal(wordAt(H.locateClick('Fix the gate latch now *really*', 14, readable), note), 'latch');
 });

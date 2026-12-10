@@ -11,6 +11,7 @@ The plugin half of the [ORKA theme](https://github.com/dColorOfBoom/orka-obsidia
 - **One-button mornings.** Start today makes today's note and brings yesterday's unfinished to-dos with it. An inbox box files what you type.
 - **A calendar and progress rings** for the day, month and year.
 - **One pane on the phone and iPad:** calendar, Jump to and the timer, stacked.
+- **Double-click to edit.** Double-click a word in reading view and the editor opens on that word. Esc takes you back.
 
 ## Install
 
@@ -32,6 +33,7 @@ Settings → Community plugins → Browse → search **ORKA Helper** → Install
 - **Progress.** How far through the day, month and year.
 - **ORKA pane** (phone and iPad). The calendar, Jump to (the open note's headings; tap to scroll there) and the focus timer in one side pane. Each device opens its panels once by itself and remembers that on the device, not in synced settings.
 - **Today stays single.** After Start today, and when a sync merges today's note, exact duplicate open to-dos under Today are removed. Also a command: Remove duplicate to-dos from Today.
+- **Double-click to edit** (computer). Double-click text in reading view: the editor opens with that word selected. It works in paragraphs, headings, lists, callouts and tables. If the same text shows up twice in one block, or ORKA can't find it in the Markdown, the note stays in reading view instead of guessing. Links, tags, embeds, buttons, Dataview results and callout titles keep their own click. Esc (or Ctrl+E) goes back to reading view. Hold Alt, Shift or Ctrl while double-clicking to select a word without editing. Both are switches in the plugin's settings. On a phone or tablet Obsidian's own double tap opens the editor, so ORKA stays out of it.
 - **Quick add** (a command, also for the phone toolbar) and **Move to DELETE ME** in the file menu.
 
 The daily-note features read your Daily notes settings. The Today, Deck, Waiting and Background features only appear when those notes exist (`10 Today/Deck.md`, `10 Today/Background.md`).

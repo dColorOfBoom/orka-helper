@@ -35,11 +35,15 @@
  * 9. Today stays single. After Start today, and when today's note changes while nobody is typing in it (a sync
  *    merge from a second device), exact duplicate open to-dos under "## Today" are removed.
  *
+ * 10. Double-click to edit (computer only). Double-clicking text in reading view opens the editor with the cursor
+ *    on the same word. The spot is looked up in the Markdown and must match once; if it doesn't, the note stays in
+ *    reading view. Esc goes back to reading view. Both can be turned off in the plugin's settings.
+ *
  * Every write to a to-do checks, inside the write itself, that the line still holds the to-do that was
  * clicked. Line numbers from Dataview or from an earlier draw can be stale; the text decides. Moves add the
  * copy first and remove the original second, so a failure part-way leaves a copy, never a lost to-do.
  */
-const { Plugin, Menu, Modal, Notice, Platform, Setting, TFile, ItemView, MarkdownView, normalizePath, setIcon } = require('obsidian');
+const { Plugin, PluginSettingTab, Menu, Modal, Notice, Platform, Setting, TFile, ItemView, MarkdownView, normalizePath, setIcon } = require('obsidian');
 
 // ---------- where things live (ORKA's own layout) ----------
 
@@ -71,6 +75,16 @@ const PROGRESS_VIEW = 'orka-progress';
 const ORKA_VIEW = 'orka-side';      // phone and iPad: calendar, Jump to and the timer in one pane
 const OPENED_KEY = 'orka-helper-opened'; // this device's local storage: which panels it has opened once
 const LEGACY_SHOWN_KEYS = ['calendarShown', 'focusShown', 'progressShown']; // the same, from when it synced in data.json
+// Double-click to edit: what keeps its own double-click (links, embeds, buttons, Dataview, the Home panels' titles)...
+const DOUBLE_CLICK_SKIP = ['a', 'button', 'input', 'select', 'textarea', 'label', 'img', 'video', 'audio', 'iframe', 'svg', 'canvas',
+  '.internal-embed', '.markdown-embed', '.callout-title', '.callout-fold', '.collapse-indicator', '.heading-collapse-indicator',
+  '.copy-code-button', '.metadata-container', '.frontmatter-container', '.dataview', '[class*="block-language-"]', '.math',
+  '.footnotes', '.tag', '.orka-buttons', '.orka-capture-wrap'].join(', ');
+// ...and the rendered blocks whose text is matched against the Markdown.
+const TEXT_BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, td, th, pre, dt, dd';
+// Inside a block, text that isn't the block's own words (a nested list, an embedded note, a formula, a bullet).
+const NOT_BLOCK_TEXT = 'ul, ol, .list-bullet, .collapse-indicator, .internal-embed, .markdown-embed, .math, .footnotes, sup, input, svg';
+const OTHER_DOUBLE_CLICK_PLUGINS = ['precise-reading-edit', 'click-to-edit']; // if one is on, ORKA leaves double-click to it
 const DEDUPE_QUIET_MS = 1500;       // after today's note changes, wait this long for more changes before tidying it
 
 // [character between the brackets, menu label, Lucide icon, colour of the icon (a theme variable)]
@@ -99,7 +113,7 @@ const TASK_LINE = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)(.)(\]\s?)(.*)$/;
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 // Defaults for the plugin's saved data (data.json).
-const DEFAULT_SETTINGS = { chime: 'two-note', muted: false, focusMinutes: 25, classic: false };
+const DEFAULT_SETTINGS = { chime: 'two-note', muted: false, focusMinutes: 25, classic: false, doubleClickEdit: true, escToReading: true };
 
 // ======================= pure functions (tested in test/main.test.js) =======================
 
@@ -213,6 +227,134 @@ function renderedText(markdown) {
 /** Letters and digits only, lower case: a comparison key that ignores markup, emoji and spacing. */
 function comparisonKey(text) {
   return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+// ---------- double-click to edit ----------
+// A double-click in reading view opens the editor at the same spot. The rendered text around the click is
+// looked up in the note's Markdown. Only one match counts: if the text is missing or shows up twice, the
+// note stays in reading view rather than guess.
+
+const WORD_CHAR = /[\p{L}\p{N}_'’-]/u;
+
+/**
+ * Markdown -> the text a reader sees, with the place in the Markdown of every character kept.
+ * `start` is where `source` begins inside the whole note, so the places are note-wide.
+ * Returns { text, at }: at[i] is the note offset of text[i]; at[text.length] is the end.
+ */
+function readableSource(source, start = 0) {
+  let text = '';
+  const at = [];
+  const put = (ch, offset) => { text += ch; at.push(start + offset); };
+  let offset = 0;
+  let fenced = false;
+  for (const line of source.split('\n')) {
+    const lineStart = offset;
+    offset += line.length + 1;
+    if (/^\s*(?:>\s*)*(```|~~~)/.test(line)) { fenced = !fenced; continue; }      // a code fence line is not shown
+    if (fenced) { for (let i = 0; i < line.length; i++) put(line[i], lineStart + i); put('\n', lineStart + line.length); continue; }
+    if (/^\s*(?:>\s*)*\|?\s*:?-{3,}/.test(line) && line.includes('|')) continue;  // a table's |---| rule
+    // What opens the line and is never shown: quote marks, a callout's [!type], list bullets, a checkbox, #s.
+    const lead = /^\s*(?:>\s?)*\s*(?:\[![^\]]*\][+-]?\s*)?(?:(?:[-*+]|\d+[.)])\s+(?:\[.\]\s+)?)?(?:#{1,6}\s+)?/.exec(line);
+    let i = lead ? lead[0].length : 0;
+    let body = line;
+    const blockId = / \^[\w-]+\s*$/.exec(body);                                    // a block id at the end
+    const end = blockId ? blockId.index : body.length;
+    while (i < end) {
+      const rest = body.slice(i, end);
+      let m;
+      if ((m = /^%%[\s\S]*?%%/.exec(rest))) { i += m[0].length; continue; }                  // %%comment%%
+      if ((m = /^!\[\[[^\]]*\]\]/.exec(rest)) || (m = /^!\[[^\]]*\]\([^)]*\)/.exec(rest))) { i += m[0].length; continue; } // embeds
+      if ((m = /^\[\[([^\]|]*)\|([^\]]*)\]\]/.exec(rest))) {                                   // [[note|shown]]
+        const s = i + m[0].indexOf('|') + 1;
+        for (let k = 0; k < m[2].length; k++) put(m[2][k], lineStart + s + k);
+        i += m[0].length; continue;
+      }
+      if ((m = /^\[\[([^\]]*)\]\]/.exec(rest))) {                                               // [[note]]
+        for (let k = 0; k < m[1].length; k++) put(m[1][k], lineStart + i + 2 + k);
+        i += m[0].length; continue;
+      }
+      if ((m = /^\[([^\]]*)\]\([^)]*\)/.exec(rest))) {                                          // [shown](url)
+        for (let k = 0; k < m[1].length; k++) put(m[1][k], lineStart + i + 1 + k);
+        i += m[0].length; continue;
+      }
+      if (body[i] === '\\' && i + 1 < end && /[!-/:-@[-`{-~]/.test(body[i + 1])) {             // an escape: the next mark shows
+        put(body[i + 1], lineStart + i + 1);
+        i += 2; continue;
+      }
+      if ((m = /^<\/?[a-zA-Z][^>]*>/.exec(rest))) { i += m[0].length; continue; }               // html tags
+      if ((m = /^(\*\*|__|==|~~|`)/.exec(rest))) { i += m[0].length; continue; }                // bold, highlight, strike, code
+      const ch = body[i];
+      if (ch === '*') { i++; continue; }                                                        // italic
+      if (ch === '_' && !(WORD_CHAR.test(body[i - 1] || ' ') && WORD_CHAR.test(body[i + 1] || ' '))) { i++; continue; }
+      if (ch === '|' && line.includes('|')) { put('\n', lineStart + i); i++; continue; }         // a table cell edge
+      put(ch, lineStart + i);
+      i++;
+    }
+    put('\n', lineStart + end);
+  }
+  at.push(start + Math.max(0, offset - 1));
+  return squeezeSpaces(text, at);
+}
+
+/** Runs of spaces and line breaks become one space; the places stay matched. */
+function squeezeSpaces(text, at) {
+  let out = '';
+  const outAt = [];
+  for (let i = 0; i < text.length; i++) {
+    const space = /\s/.test(text[i]);
+    if (space && (out.length === 0 || out.endsWith(' '))) continue;
+    out += space ? ' ' : text[i];
+    outAt.push(at[i]);
+  }
+  outAt.push(at[text.length]);
+  return { text: out, at: outAt };
+}
+
+/** The same squeeze for rendered text, keeping where the click falls. */
+function squeezeRendered(text, caret) {
+  const at = [];
+  for (let i = 0; i <= text.length; i++) at.push(i);
+  const squeezed = squeezeSpaces(text, at);
+  let index = squeezed.at.findIndex((place) => place >= caret);
+  if (index < 0) index = squeezed.text.length;
+  return { text: squeezed.text, caret: index };
+}
+
+/**
+ * Where a click in rendered text lands in the Markdown, or null when that can't be told for sure.
+ * `rendered` is the clicked block's text, `caret` the click's index in it, `readable` from readableSource.
+ * A window around the click grows until it matches exactly once in the note's readable text.
+ */
+function locateClick(rendered, caret, readable) {
+  const r = squeezeRendered(rendered, caret);
+  if (!r.text.trim()) return null;
+  for (const reach of [12, 24, 48, 96, Infinity]) {
+    const from = Math.max(0, r.caret - reach);
+    const to = Math.min(r.text.length, r.caret + reach);
+    const needle = r.text.slice(from, to);
+    if (!needle.trim()) return null;
+    const first = readable.text.indexOf(needle);
+    if (first < 0) return null;                                      // not in the Markdown: don't guess
+    if (readable.text.indexOf(needle, first + 1) < 0) return readable.at[first + (r.caret - from)];
+    if (from === 0 && to === r.text.length) return null;              // the whole block shows up twice
+  }
+  return null;
+}
+
+/** The word around a note offset, as [from, to], or null when the offset sits on no word. */
+function wordAround(noteText, offset) {
+  let from = offset;
+  let to = offset;
+  while (from > 0 && WORD_CHAR.test(noteText[from - 1]) && noteText[from - 1] !== '\n') from--;
+  while (to < noteText.length && WORD_CHAR.test(noteText[to])) to++;
+  return to > from ? [from, to] : null;
+}
+
+/** A note offset -> { line, ch } for the editor. */
+function offsetToPos(noteText, offset) {
+  const before = noteText.slice(0, offset);
+  const line = before.split('\n').length - 1;
+  return { line, ch: offset - (before.lastIndexOf('\n') + 1) };
 }
 
 // ---------- lanes ----------
@@ -654,7 +796,9 @@ class VaultLookHelper extends Plugin {
     this.opened = this.loadOpened();
 
     // A mistake in here must never stop a note from drawing, so every entry point is guarded.
+    this.renderContexts = new WeakMap(); // each drawn section of reading view -> its context (where it sits in the note)
     this.registerMarkdownPostProcessor((el, ctx) => {
+      this.renderContexts.set(el, ctx);
       this.guard('section', () => this.processSection(el, ctx, 5));
       this.guard('overdue', () => this.markOverdue(el, ctx, 5));
       this.guard('home', () => this.decorateHome(el, ctx));
@@ -670,6 +814,8 @@ class VaultLookHelper extends Plugin {
     const listen = (doc) => {
       this.registerDomEvent(doc, 'contextmenu', (event) => this.guard('menu', () => this.openTaskMenu(event)));
       this.registerDomEvent(doc, 'mouseover', (event) => this.guard('eye', () => this.onEyeOver(event)), { capture: true });
+      // Double-click to edit. Not on a phone or iPad: Obsidian's own double tap already opens the editor there.
+      if (!Platform.isMobile) this.registerDomEvent(doc, 'dblclick', (event) => this.guard('double-click', () => this.onDoubleClick(event)));
       if (Platform.isMobile) {
         // Touch: a tap on a to-do's row or eye shows the popover. Held at the press too, so neither the editor
         // nor Obsidian's link handling acts on an eye first.
@@ -697,6 +843,9 @@ class VaultLookHelper extends Plugin {
     this.addCommand({ id: 'dedupe-today', name: 'Remove duplicate to-dos from Today', icon: 'copy-minus', callback: () => this.guard('Remove duplicates', () => this.dedupeToday()) });
     this.addCommand({ id: 'pomodoro-toggle', name: 'Focus timer: start or pause', icon: 'timer', callback: () => this.pomodoroToggle() });
     this.addCommand({ id: 'pomodoro-reset', name: 'Focus timer: reset', icon: 'timer-reset', callback: () => this.pomodoroReset() });
+
+    this.registerEscToReading();
+    this.addSettingTab(new OrkaSettingTab(this.app, this));
 
     this.registerView(CALENDAR_VIEW, (leaf) => new CalendarView(leaf, this));
     this.registerView(POMODORO_VIEW, (leaf) => new PomodoroView(leaf, this));
@@ -738,8 +887,121 @@ class VaultLookHelper extends Plugin {
   /** Drawing jobs fail quietly (console only), so a broken note never floods the screen with notices. */
   report(what, error) {
     console.error(`ORKA Helper: ${what}`, error);
-    const drawing = ['section', 'overdue', 'home', 'redraw', 'eye', 'buttons', 'calendar', 'tap', 'dedupe', 'jump'];
+    const drawing = ['section', 'overdue', 'home', 'redraw', 'eye', 'buttons', 'calendar', 'tap', 'dedupe', 'jump', 'double-click'];
     if (!drawing.includes(what)) new Notice(`ORKA Helper: ${what} didn't work. Details are in the console.`);
+  }
+
+  async saveSettings() { await this.saveData(this.settingsData); }
+
+  // ---------- 10. double-click to edit ----------
+
+  onDoubleClick(event) {
+    if (!this.settingsData.doubleClickEdit) return;
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const plugins = this.app.plugins && this.app.plugins.enabledPlugins;
+    if (plugins && OTHER_DOUBLE_CLICK_PLUGINS.some((id) => plugins.has(id))) return;
+    const target = event.target && event.target.nodeType === 1 ? event.target : event.target && event.target.parentElement;
+    if (!target || target.closest(DOUBLE_CLICK_SKIP)) return;
+
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view || !view.file || view.getMode() !== 'preview' || this.switching) return;
+    const reading = view.previewMode && view.previewMode.containerEl;
+    if (!reading || !reading.contains(target)) return;
+
+    // The drawn section that holds the click, and where it sits in the note.
+    let sectionEl = target;
+    let ctx = null;
+    for (; sectionEl && sectionEl !== reading; sectionEl = sectionEl.parentElement) {
+      ctx = this.renderContexts.get(sectionEl);
+      if (ctx) break;
+    }
+    if (!ctx || !sectionEl || sectionEl === reading || ctx.sourcePath !== view.file.path) return;
+    const info = ctx.getSectionInfo(sectionEl);
+    const note = view.getViewData();
+    if (!info || info.text !== note) return; // drawn from an older copy of the note: don't trust it
+
+    const hit = this.clickedText(event, sectionEl);
+    if (!hit) return;
+    const lines = note.split('\n');
+    const start = info.lineStart === 0 ? 0 : lines.slice(0, info.lineStart).join('\n').length + 1;
+    const sectionText = lines.slice(info.lineStart, info.lineEnd + 1).join('\n');
+    const offset = locateClick(hit.text, hit.caret, readableSource(sectionText, start));
+    if (offset === null || offset === undefined) return; // not sure where: stay in reading view
+
+    event.preventDefault();
+    const word = hit.word ? wordAround(note, offset) : null;
+    this.switching = true;
+    this.editAt(view, note, word || [offset, offset]).finally(() => { this.switching = false; });
+  }
+
+  /** The clicked block's own text (nested lists left out) and the click's place in it. */
+  clickedText(event, sectionEl) {
+    const doc = sectionEl.ownerDocument;
+    const range = doc.caretRangeFromPoint ? doc.caretRangeFromPoint(event.clientX, event.clientY) : null;
+    if (!range || range.startContainer.nodeType !== 3) return null;
+    const node = range.startContainer;
+    const block = node.parentElement && node.parentElement.closest(TEXT_BLOCKS);
+    if (!block || !sectionEl.contains(block) || node.parentElement.closest(DOUBLE_CLICK_SKIP)) return null;
+    const own = (n) => {
+      const inner = n.parentElement.closest(`${TEXT_BLOCKS}, ${NOT_BLOCK_TEXT}`);
+      return inner === block;
+    };
+    let text = '';
+    let caret = -1;
+    const walker = doc.createTreeWalker(block, 4 /* text nodes */);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!own(n)) continue;
+      if (n === node) caret = text.length + range.startOffset;
+      text += n.data;
+    }
+    if (caret < 0) return null;
+    const picked = doc.getSelection ? String(doc.getSelection()) : '';
+    return { text, caret, word: /^\S+$/.test(picked.trim()) && picked.trim().length > 0 };
+  }
+
+  /** Editing view with the cursor (or the word) at [from, to]. If the note changed meanwhile, back to reading. */
+  async editAt(view, note, [from, to]) {
+    const state = view.getState();
+    const scroll = view.previewMode.getScroll();
+    await view.setState(Object.assign({}, state, { mode: 'source' }), { history: false });
+    const editor = view.editor;
+    if (view.getMode() !== 'source' || !editor || editor.getValue() !== note) {
+      if (view.getMode() === 'source') {
+        await view.setState(state, { history: false });
+        view.previewMode.applyScroll(scroll);
+      }
+      return;
+    }
+    const a = editor.offsetToPos(from);
+    const b = editor.offsetToPos(to);
+    editor.setSelection(a, b);
+    editor.focus();
+    editor.scrollIntoView({ from: a, to: b }, true);
+  }
+
+  /** Esc in the editor goes back to reading view, unless something else wants Esc (a popup, Vim keys, several cursors). */
+  registerEscToReading() {
+    let keymap;
+    let Prec;
+    try {
+      ({ keymap } = require('@codemirror/view'));
+      ({ Prec } = require('@codemirror/state'));
+    } catch (error) {
+      return; // no editor here (the tests)
+    }
+    this.registerEditorExtension(Prec.high(keymap.of([{ key: 'Escape', run: (cm) => this.escToReading(cm) }])));
+  }
+
+  escToReading(cm) {
+    if (!this.settingsData.escToReading) return false;
+    if (this.app.vault.getConfig && this.app.vault.getConfig('vimMode')) return false;
+    if (cm.state.selection.ranges.length > 1) return false;
+    const doc = cm.dom.ownerDocument;
+    if (doc.querySelector('.suggestion-container, .cm-tooltip-autocomplete, .modal-container, .menu')) return false;
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view || view.getMode() !== 'source' || !view.containerEl.contains(cm.dom)) return false;
+    this.guard('reading view', () => view.setState(Object.assign({}, view.getState(), { mode: 'preview' }), { history: false }));
+    return true;
   }
 
   // ---------- 1. section letters ----------
@@ -1865,6 +2127,33 @@ class VaultLookHelper extends Plugin {
 
 // ======================= small windows =======================
 
+class OrkaSettingTab extends PluginSettingTab {
+  constructor(app, plugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display() {
+    const { containerEl } = this;
+    containerEl.empty();
+    const settings = this.plugin.settingsData;
+    new Setting(containerEl)
+      .setName('Double-click to edit')
+      .setDesc('Double-click text in reading view to edit it at that spot. If ORKA can\'t tell the spot for sure, the note stays as it is. On a phone or tablet, Obsidian\'s own double tap opens the editor instead.')
+      .addToggle((toggle) => toggle.setValue(settings.doubleClickEdit).onChange(async (value) => {
+        settings.doubleClickEdit = value;
+        await this.plugin.saveSettings();
+      }));
+    new Setting(containerEl)
+      .setName('Esc goes back to reading view')
+      .setDesc('Press Esc in the editor to read again. Ctrl+E (Cmd+E on a Mac) always works too. Ignored when Vim keys are on.')
+      .addToggle((toggle) => toggle.setValue(settings.escToReading).onChange(async (value) => {
+        settings.escToReading = value;
+        await this.plugin.saveSettings();
+      }));
+  }
+}
+
 class DateModal extends Modal {
   constructor(app, onPick) { super(app); this.onPick = onPick; }
   onOpen() {
@@ -2264,4 +2553,5 @@ Object.assign(module.exports, {
   monthIndex, nextWeekHeading, settingsFrom, playChime, clampFocusMinutes, phaseSeconds, freshPhase, nextPhase,
   backgroundEntry, parseBackgroundEntry, upsertBackground, backgroundIdOf, withEye, plainBackground, fillTemplate, periodProgress,
   eyeIdOf, sectionNameAt, dedupeTodaySection, jumpTargets, readOpened, openTasksToCarry, addToToday, removeCarried,
+  readableSource, locateClick, wordAround, offsetToPos,
 });
