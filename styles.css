@@ -76,3 +76,21 @@
 .orka-pop .orka-pop-action { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 999px; box-shadow: none; cursor: pointer; font: 650 0.8rem/1 var(--vl-font-ui, var(--font-interface)); color: var(--text-normal); background: var(--vl-page, var(--background-primary)); border: 1px solid var(--vl-hair, var(--background-modifier-border)); }
 .orka-pop-icon { display: inline-flex; color: var(--text-muted); }
 .orka-pop-icon svg { width: 15px; height: 15px; }
+
+/* ---------- Folder colour picker (right-click a folder, Colour…) ---------- */
+.orka-colour-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 14px; }
+.orka-colour-swatch {
+  width: 34px; height: 34px; padding: 0; border-radius: 50%;
+  border: 2px solid var(--vl-page, var(--background-primary)) !important;
+  box-shadow: 0 0 0 1px var(--vl-hair, var(--background-modifier-border));
+  cursor: pointer;
+}
+.orka-colour-swatch.is-current { box-shadow: 0 0 0 2px var(--vl-ink, var(--text-normal)); }
+@media (hover: hover) and (pointer: fine) { .orka-colour-swatch:hover { transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .orka-colour-swatch:hover { transform: none; } }
+
+/* ---------- Folder names over a note's title that open an index page ---------- */
+.view-header-breadcrumb.orka-has-index { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+  .view-header-breadcrumb.orka-has-index:hover { text-decoration: underline; text-underline-offset: 3px; }
+}

@@ -406,12 +406,12 @@ test('a chime that fails still leaves the glow, the notice, the notification and
 });
 
 test('saved settings: unreadable data gives the defaults; the old synced panel flags are dropped', async () => {
-  assert.deepEqual(H.settingsFrom(null), { chime: 'two-note', muted: false, focusMinutes: 25, classic: false, doubleClickEdit: true, escToReading: true });
+  assert.deepEqual(H.settingsFrom(null), { chime: 'two-note', muted: false, focusMinutes: 25, classic: false, doubleClickEdit: true, escToReading: true, look: H.LOOK_DEFAULTS, lookImported: false, folderColours: {}, folderIndex: true, hideIndexNotes: true });
   assert.deepEqual(H.settingsFrom('oops'), H.settingsFrom(null));
   assert.deepEqual(H.settingsFrom([1]), H.settingsFrom(null));
   assert.deepEqual(H.settingsFrom({ chime: 'kazoo', muted: 'yes' }), H.settingsFrom(null));
   assert.deepEqual(H.settingsFrom({ chime: 'bell', muted: true, calendarShown: true, focusShown: true, progressShown: false }),
-    { chime: 'bell', muted: true, focusMinutes: 25, classic: false, doubleClickEdit: true, escToReading: true });
+    { chime: 'bell', muted: true, focusMinutes: 25, classic: false, doubleClickEdit: true, escToReading: true, look: H.LOOK_DEFAULTS, lookImported: false, folderColours: {}, folderIndex: true, hideIndexNotes: true });
 
   const helper = setup({});
   helper.loadData = async () => { throw new SyntaxError('Unexpected end of JSON input'); };
@@ -970,4 +970,81 @@ test('double-click: hidden Markdown (comments, block ids, embeds, escapes) is sk
   const readable = H.readableSource(note);
   assert.equal(readable.text.trim(), 'Fix the gate latch now *really*');
   assert.equal(wordAt(H.locateClick('Fix the gate latch now *really*', 14, readable), note), 'latch');
+});
+
+// ---------- ORKA's look in the Helper ----------
+
+test('look: unreadable or out-of-range choices fall back or are clamped to a step', () => {
+  assert.deepEqual(H.lookFrom(null), H.LOOK_DEFAULTS);
+  const look = H.lookFrom({ ground: 'stripes', textPx: 15.3, textWeight: 9999, wordSpace: -1, noteWidth: 'wide', glow: 'full',
+    bars: { light: ['#123456', 'red'], dark: [] }, blackNight: 'yes', tightHeadings: false });
+  assert.equal(look.ground, 'dotted');
+  assert.equal(look.textPx, 15.5);
+  assert.equal(look.textWeight, 600);
+  assert.equal(look.wordSpace, 0);
+  assert.equal(look.noteWidth, 700);
+  assert.equal(look.glow, 'full');
+  assert.deepEqual(look.bars.light, ['#123456', '#1D44A3', '#086D5F', '#D44C3B']);
+  assert.equal(look.blackNight, false);
+  assert.equal(look.tightHeadings, false);
+});
+
+test('look: the defaults need no variables; only changed values are written', () => {
+  assert.equal(H.lookCss(H.LOOK_DEFAULTS), '');
+  const css = H.lookCss(H.lookFrom({ textPx: 15, noteWidth: 760, bars: { light: ['#E2A520', '#000000'], dark: [] } }));
+  assert.match(css, /body\.orka-look \{ --vl-text-px: 15px; --file-line-width: 760px; \}/);
+  assert.match(css, /body\.theme-light\.orka-look \{ --vl-bar-2: #000000; \}/);
+  assert.doesNotMatch(css, /theme-dark/);
+});
+
+test('look: classes for the choices; a class for "off" only where the theme draws "on" with none', () => {
+  const defaults = H.lookClasses(H.LOOK_DEFAULTS);
+  assert.deepEqual(defaults, ['vl-ground-dotted', 'vl-head-letters', 'vl-sec-eight', 'vl-menu-same', 'vl-glow-soft']);
+  const changed = H.lookClasses(H.lookFrom({ ground: 'ruled', tightHeadings: false, editEdge: false, blackNight: true }));
+  for (const cls of ['vl-ground-ruled', 'vl-loose-headings', 'vl-edit-cue-off', 'vl-night-black']) assert.ok(changed.includes(cls), cls);
+  for (const cls of changed) assert.ok(H.ALL_LOOK_CLASSES.includes(cls), cls);
+});
+
+test('look: Style Settings choices carry over once', () => {
+  assert.equal(H.lookFromStyleSettings({}), null);
+  assert.equal(H.lookFromStyleSettings({ 'other-theme@@x': 1 }), null);
+  const look = H.lookFromStyleSettings({
+    'vault-look@@vl-text-px': 15, 'vault-look@@file-line-width': 700, 'vault-look@@vl-ground': 'vl-ground-squared',
+    'vault-look@@vl-tight-headings': false, 'vault-look@@vl-bar-3@@dark': '#ABCDEF', 'vault-look@@vl-night-black': true,
+  });
+  assert.equal(look.textPx, 15);
+  assert.equal(look.ground, 'squared');
+  assert.equal(look.tightHeadings, false);
+  assert.equal(look.blackNight, true);
+  assert.deepEqual(look.bars.dark, ['#E2A520', '#8FB0F5', '#ABCDEF', '#E8796B']);
+  assert.deepEqual(look.bars.light, H.LOOK_DEFAULTS.bars.light);
+});
+
+// ---------- folders ----------
+
+test('folders: the index page is the note with the folder\'s own name, and follows a rename', () => {
+  assert.equal(H.indexNotePath('20 Projects'), '20 Projects/20 Projects.md');
+  assert.equal(H.indexNotePath('20 Projects/Active'), '20 Projects/Active/Active.md');
+  assert.deepEqual(H.indexRenameTarget('20 Builds', '20 Projects'), { from: '20 Builds/20 Projects.md', to: '20 Builds/20 Builds.md' });
+  assert.equal(H.indexRenameTarget('Archive/Old', 'Old'), null); // moved, same name: nothing to rename
+  assert.match(H.indexNoteText('Garden'), /^---\ncssclasses: \[index\]\n---\n# Garden\n/);
+});
+
+test('folders: colour and index rules are keyed on the exact path, quotes made safe', () => {
+  assert.equal(H.cssPath('a "b" \\c'), 'a \\"b\\" \\\\c');
+  const css = H.folderColourCss({ 'Side "Gigs"': 'plum', Nope: 'rainbow' });
+  assert.match(css, /\[data-path="Side \\"Gigs\\""\] \.nav-folder-title-content \{ color: var\(--vl-plum\)/);
+  assert.match(css, /theme-dark[^\n]*Side/);
+  assert.doesNotMatch(css, /Nope/);
+  assert.equal(H.indexFolderCss([], true), '');
+  const index = H.indexFolderCss(['20 Projects'], true);
+  assert.match(index, /cursor: pointer/);
+  assert.match(index, /\.nav-file-title\[data-path="20 Projects\/20 Projects\.md"\]\) \{ display: none; \}/);
+  assert.doesNotMatch(H.indexFolderCss(['20 Projects'], false), /display: none/);
+});
+
+test('saved settings: folder colours keep only known hues', () => {
+  const s = H.settingsFrom({ folderColours: { A: 'teal', B: 'neon' } });
+  assert.deepEqual(s.folderColours, { A: 'teal' });
+  assert.deepEqual(H.settingsFrom({ folderColours: ['x'] }).folderColours, {});
 });

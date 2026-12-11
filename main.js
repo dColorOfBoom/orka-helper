@@ -43,7 +43,7 @@
  * clicked. Line numbers from Dataview or from an earlier draw can be stale; the text decides. Moves add the
  * copy first and remove the original second, so a failure part-way leaves a copy, never a lost to-do.
  */
-const { Plugin, PluginSettingTab, Menu, Modal, Notice, Platform, Setting, TFile, ItemView, MarkdownView, normalizePath, setIcon } = require('obsidian');
+const { Plugin, PluginSettingTab, Menu, Modal, Notice, Platform, Setting, TFile, TFolder, ItemView, MarkdownView, normalizePath, setIcon } = require('obsidian');
 
 // ---------- where things live (ORKA's own layout) ----------
 
@@ -113,7 +113,8 @@ const TASK_LINE = /^(\s*(?:>\s*)*(?:[-*+]|\d+[.)])\s+\[)(.)(\]\s?)(.*)$/;
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 // Defaults for the plugin's saved data (data.json).
-const DEFAULT_SETTINGS = { chime: 'two-note', muted: false, focusMinutes: 25, classic: false, doubleClickEdit: true, escToReading: true };
+const DEFAULT_SETTINGS = { chime: 'two-note', muted: false, focusMinutes: 25, classic: false, doubleClickEdit: true, escToReading: true,
+  look: null, lookImported: false, folderColours: {}, folderIndex: true, hideIndexNotes: true };
 
 // ======================= pure functions (tested in test/main.test.js) =======================
 
@@ -357,6 +358,166 @@ function offsetToPos(noteText, offset) {
   return { line, ch: offset - (before.lastIndexOf('\n') + 1) };
 }
 
+// ---------- ORKA's look: the settings that used to need Style Settings ----------
+// The theme draws every default with no class at all. The Helper adds a class only to pick something else,
+// and writes a variable only when it differs from the theme's own value.
+
+const LOOK_DEFAULTS = {
+  ground: 'dotted', textPx: 16, textWeight: 450, wordSpace: 0.04, tightHeadings: true, noteWidth: 700,
+  headings: 'letters', sectionColours: 'eight',
+  bars: { light: ['#E2A520', '#1D44A3', '#086D5F', '#D44C3B'], dark: ['#E2A520', '#8FB0F5', '#6DE3AA', '#E8796B'] },
+  sidePanels: 'same', foldersOnly: false, glow: 'soft', blackNight: false, hideCardLine: false, editEdge: true,
+};
+const LOOK_CHOICES = {
+  ground: { dotted: 'vl-ground-dotted', squared: 'vl-ground-squared', ruled: 'vl-ground-ruled', plain: 'vl-ground-plain' },
+  headings: { letters: 'vl-head-letters', four: 'vl-head-four', gold: 'vl-head-gold' },
+  sectionColours: { eight: 'vl-sec-eight', four: 'vl-sec-four', one: 'vl-sec-one' },
+  sidePanels: { same: 'vl-menu-same', tinted: 'vl-menu-tinted' },
+  glow: { off: 'vl-glow-off', soft: 'vl-glow-soft', full: 'vl-glow-full' },
+};
+const LOOK_RANGES = { textPx: [13, 20, 0.5], textWeight: [300, 600, 25], wordSpace: [0, 0.15, 0.01], noteWidth: [560, 1000, 20] };
+const LOOK_TOGGLES = { foldersOnly: 'vl-folders-only', blackNight: 'vl-night-black', hideCardLine: 'vl-no-art' };
+const LOOK_OFF_CLASSES = { tightHeadings: 'vl-loose-headings', editEdge: 'vl-edit-cue-off' }; // a class only when switched off
+const ALL_LOOK_CLASSES = [].concat(...Object.values(LOOK_CHOICES).map((c) => Object.values(c)),
+  Object.values(LOOK_TOGGLES), Object.values(LOOK_OFF_CLASSES));
+const HEX = /^#[0-9a-f]{6}$/i;
+
+function stepped(value, [min, max, step], fallback) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  const clamped = Math.min(max, Math.max(min, value));
+  return Math.round(Math.round((clamped - min) / step) * step * 1000) / 1000 + min;
+}
+
+/** Saved look -> a complete, valid look. Anything unreadable takes the default. */
+function lookFrom(saved) {
+  const look = JSON.parse(JSON.stringify(LOOK_DEFAULTS));
+  if (!saved || typeof saved !== 'object') return look;
+  for (const key of Object.keys(LOOK_CHOICES)) if (Object.prototype.hasOwnProperty.call(LOOK_CHOICES[key], saved[key])) look[key] = saved[key];
+  for (const key of Object.keys(LOOK_RANGES)) look[key] = stepped(saved[key], LOOK_RANGES[key], LOOK_DEFAULTS[key]);
+  for (const key of [...Object.keys(LOOK_TOGGLES), ...Object.keys(LOOK_OFF_CLASSES)]) if (typeof saved[key] === 'boolean') look[key] = saved[key];
+  for (const mode of ['light', 'dark']) {
+    const bars = saved.bars && Array.isArray(saved.bars[mode]) ? saved.bars[mode] : [];
+    look.bars[mode] = look.bars[mode].map((fallback, i) => (HEX.test(bars[i]) ? bars[i].toUpperCase() : fallback));
+  }
+  return look;
+}
+
+/** The body classes for a look. */
+function lookClasses(look) {
+  const classes = Object.keys(LOOK_CHOICES).map((key) => LOOK_CHOICES[key][look[key]]);
+  for (const [key, cls] of Object.entries(LOOK_TOGGLES)) if (look[key]) classes.push(cls);
+  for (const [key, cls] of Object.entries(LOOK_OFF_CLASSES)) if (!look[key]) classes.push(cls);
+  return classes;
+}
+
+/** The variables a look changes from the theme's own, as CSS. Empty when nothing differs. */
+function lookCss(look) {
+  const vars = [];
+  if (look.textPx !== LOOK_DEFAULTS.textPx) vars.push(`--vl-text-px: ${look.textPx}px;`);
+  if (look.textWeight !== LOOK_DEFAULTS.textWeight) vars.push(`--vl-text-weight: ${look.textWeight};`);
+  if (look.wordSpace !== LOOK_DEFAULTS.wordSpace) vars.push(`--vl-word-space: ${look.wordSpace}em;`);
+  if (look.noteWidth !== LOOK_DEFAULTS.noteWidth) vars.push(`--file-line-width: ${look.noteWidth}px;`);
+  let css = vars.length ? `body.orka-look { ${vars.join(' ')} }\n` : '';
+  for (const mode of ['light', 'dark']) {
+    const bars = look.bars[mode].map((hex, i) => (hex !== LOOK_DEFAULTS.bars[mode][i] ? `--vl-bar-${i + 1}: ${hex};` : '')).filter(Boolean);
+    if (bars.length) css += `body.theme-${mode}.orka-look { ${bars.join(' ')} }\n`;
+  }
+  return css;
+}
+
+/** Style Settings' saved ORKA choices (its data.json) -> a look, so nobody has to set things twice. */
+function lookFromStyleSettings(data) {
+  if (!data || typeof data !== 'object') return null;
+  const get = (id) => data[`vault-look@@${id}`];
+  const back = (key, cls) => Object.keys(LOOK_CHOICES[key]).find((name) => LOOK_CHOICES[key][name] === cls);
+  const look = {};
+  const pick = { ground: 'vl-ground', headings: 'vl-headings', sectionColours: 'vl-sec-colours', sidePanels: 'vl-menu-shade', glow: 'vl-glow' };
+  for (const [key, id] of Object.entries(pick)) if (back(key, get(id))) look[key] = back(key, get(id));
+  const num = { textPx: 'vl-text-px', textWeight: 'vl-text-weight', wordSpace: 'vl-word-space', noteWidth: 'file-line-width' };
+  for (const [key, id] of Object.entries(num)) if (typeof get(id) === 'number') look[key] = get(id);
+  const bool = { tightHeadings: 'vl-tight-headings', foldersOnly: 'vl-folders-only', blackNight: 'vl-night-black', hideCardLine: 'vl-no-art' };
+  for (const [key, id] of Object.entries(bool)) if (typeof get(id) === 'boolean') look[key] = get(id);
+  for (const mode of ['light', 'dark']) {
+    for (let i = 0; i < 4; i += 1) {
+      const hex = get(`vl-bar-${i + 1}@@${mode}`);
+      if (HEX.test(hex)) { look.bars = look.bars || { light: [], dark: [] }; look.bars[mode][i] = hex; }
+    }
+  }
+  return Object.keys(look).length ? lookFrom(Object.assign({}, LOOK_DEFAULTS, look, { bars: {
+    light: LOOK_DEFAULTS.bars.light.map((d, i) => (look.bars && look.bars.light[i]) || d),
+    dark: LOOK_DEFAULTS.bars.dark.map((d, i) => (look.bars && look.bars.dark[i]) || d),
+  } })) : null;
+}
+
+// ---------- folders: colours and index pages ----------
+// A folder's index page is the note inside it with the folder's own name: "20 Projects/20 Projects.md".
+
+const FOLDER_HUES = {
+  gold: { label: 'Gold', light: '#E2A520', dark: '#E2A520', name: 'var(--vl-gold-ink)' },
+  blue: { label: 'Blue', light: '#1D44A3', dark: '#8FB0F5', name: 'var(--vl-blue)' },
+  teal: { label: 'Green', light: '#086D5F', dark: '#6DE3AA', name: 'var(--vl-teal)' },
+  coral: { label: 'Coral', light: '#D44C3B', dark: '#E8796B', name: 'var(--vl-coral-ink)' },
+  plum: { label: 'Plum', light: '#6F4A8E', dark: '#C6A5E6', name: 'var(--vl-plum)' },
+  sky: { label: 'Sky', light: '#2E7FA6', dark: '#7CC4E8', name: 'rgb(var(--vl-sky-rgb))' },
+  olive: { label: 'Olive', light: '#66771F', dark: '#C3D36B', name: 'rgb(var(--vl-olive-rgb))' },
+  clay: { label: 'Clay', light: '#B4602F', dark: '#E9A070', name: 'rgb(var(--vl-clay-rgb))' },
+};
+// Lucide's folder (ISC licence), drawn in the hue's own colour.
+const FOLDER_ICON_PATH = 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z';
+
+function indexNotePath(folderPath) {
+  const name = folderPath.split('/').pop();
+  return `${folderPath}/${name}.md`;
+}
+
+/** A path made safe inside a CSS attribute selector's quotes. */
+function cssPath(path) { return path.replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
+
+function folderIcon(hex) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${hex}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${FOLDER_ICON_PATH}"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
+/** Folder colours -> CSS: the name in the hue and a round badge with a folder in the hue, like the starter rooms. */
+function folderColourCss(colours) {
+  let css = '';
+  for (const [path, hue] of Object.entries(colours || {})) {
+    const h = FOLDER_HUES[hue];
+    if (!h || !path) continue;
+    const title = `body .nav-files-container .nav-folder-title[data-path="${cssPath(path)}"]`;
+    css += `${title} .nav-folder-title-content { color: ${h.name}; font-weight: 650; }\n`;
+    css += `${title} .nav-folder-title-content::before { content: ""; display: inline-block; width: 22px; height: 22px; margin-right: 8px; vertical-align: -6px; border-radius: 50%; background: var(--vl-page, var(--background-primary)) ${folderIcon(h.light)} no-repeat center / 13px 13px; }\n`;
+    css += `body.theme-dark .nav-files-container .nav-folder-title[data-path="${cssPath(path)}"] .nav-folder-title-content::before { background-image: ${folderIcon(h.dark)}; }\n`;
+  }
+  return css;
+}
+
+/** Folders that have an index page -> CSS: the name looks clickable, and the page itself hides inside its folder. */
+function indexFolderCss(folders, hideIndexNotes) {
+  if (!folders.length) return '';
+  const names = folders.map((path) => `.nav-files-container .nav-folder-title[data-path="${cssPath(path)}"] .nav-folder-title-content`);
+  let css = `${names.join(',\n')} { cursor: pointer; }\n`;
+  css += `@media (hover: hover) and (pointer: fine) {\n${names.map((n) => `${n}:hover`).join(',\n')} { text-decoration: underline; text-decoration-color: rgba(var(--vl-ink-rgb, 0, 0, 0), 0.35); text-underline-offset: 3px; }\n}\n`;
+  if (hideIndexNotes) {
+    const notes = folders.map((path) => `.nav-files-container .tree-item.nav-file:has(> .nav-file-title[data-path="${cssPath(indexNotePath(path))}"])`);
+    css += `${notes.join(',\n')} { display: none; }\n`;
+  }
+  return css;
+}
+
+/** The text of a new index page. */
+function indexNoteText(folderName) {
+  return `---\ncssclasses: [index]\n---\n# ${folderName}\n\n`;
+}
+
+/** After a folder is renamed: where its index page is now, and where it should go. Null when nothing to do. */
+function indexRenameTarget(newFolderPath, oldFolderPath) {
+  const oldName = oldFolderPath.split('/').pop();
+  const newName = newFolderPath.split('/').pop();
+  if (oldName === newName) return null;
+  return { from: `${newFolderPath}/${oldName}.md`, to: `${newFolderPath}/${newName}.md` };
+}
+
 // ---------- lanes ----------
 
 function laneOf(text) {
@@ -491,6 +652,8 @@ function nextWeekHeading(lines) {
 /** Saved data with the defaults under it. Anything unreadable (null, not an object, a wrong type) falls back. */
 function settingsFrom(saved) {
   const settings = Object.assign({}, DEFAULT_SETTINGS);
+  settings.look = lookFrom(null);
+  settings.folderColours = {};
   if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return settings;
   Object.assign(settings, saved);
   for (const key of LEGACY_SHOWN_KEYS) delete settings[key]; // now per device, in local storage
@@ -498,6 +661,12 @@ function settingsFrom(saved) {
     if (typeof settings[key] !== typeof DEFAULT_SETTINGS[key]) settings[key] = DEFAULT_SETTINGS[key];
   }
   if (!Object.prototype.hasOwnProperty.call(CHIMES, settings.chime)) settings.chime = DEFAULT_SETTINGS.chime;
+  settings.look = lookFrom(saved.look);
+  const colours = {};
+  if (saved.folderColours && typeof saved.folderColours === 'object' && !Array.isArray(saved.folderColours)) {
+    for (const [path, hue] of Object.entries(saved.folderColours)) if (FOLDER_HUES[hue]) colours[path] = hue;
+  }
+  settings.folderColours = colours;
   settings.focusMinutes = clampFocusMinutes(settings.focusMinutes);
   return settings;
 }
@@ -794,6 +963,8 @@ class VaultLookHelper extends Plugin {
     this.headingShapes = new Map(); // note path -> its heading levels in order, e.g. "12233"
     this.settingsData = await this.loadSettings();
     this.opened = this.loadOpened();
+    try { await this.importStyleSettings(); } catch (error) { this.report('look', error); }
+    this.guard('look', () => this.applyLook());
 
     // A mistake in here must never stop a note from drawing, so every entry point is guarded.
     this.renderContexts = new WeakMap(); // each drawn section of reading view -> its context (where it sits in the note)
@@ -846,6 +1017,7 @@ class VaultLookHelper extends Plugin {
 
     this.registerEscToReading();
     this.addSettingTab(new OrkaSettingTab(this.app, this));
+    this.registerFolders();
 
     this.registerView(CALENDAR_VIEW, (leaf) => new CalendarView(leaf, this));
     this.registerView(POMODORO_VIEW, (leaf) => new PomodoroView(leaf, this));
@@ -863,6 +1035,11 @@ class VaultLookHelper extends Plugin {
 
   onunload() {
     this.closePopover();
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('orka-look', ...ALL_LOOK_CLASSES);
+      for (const id of ['orka-look-css', 'orka-folder-css']) { const el = document.getElementById(id); if (el) el.remove(); }
+    }
+    if (this.folderCssTimer) clearTimeout(this.folderCssTimer);
     if (this.dedupeTimer) clearTimeout(this.dedupeTimer);
     if (this.audio && this.audio.state !== 'closed') this.audio.close().catch(() => {});
   }
@@ -887,7 +1064,7 @@ class VaultLookHelper extends Plugin {
   /** Drawing jobs fail quietly (console only), so a broken note never floods the screen with notices. */
   report(what, error) {
     console.error(`ORKA Helper: ${what}`, error);
-    const drawing = ['section', 'overdue', 'home', 'redraw', 'eye', 'buttons', 'calendar', 'tap', 'dedupe', 'jump', 'double-click'];
+    const drawing = ['section', 'overdue', 'home', 'redraw', 'eye', 'buttons', 'calendar', 'tap', 'dedupe', 'jump', 'double-click', 'look', 'folder css', 'folder click'];
     if (!drawing.includes(what)) new Notice(`ORKA Helper: ${what} didn't work. Details are in the console.`);
   }
 
@@ -1002,6 +1179,202 @@ class VaultLookHelper extends Plugin {
     if (!view || view.getMode() !== 'source' || !view.containerEl.contains(cm.dom)) return false;
     this.guard('reading view', () => view.setState(Object.assign({}, view.getState(), { mode: 'preview' }), { history: false }));
     return true;
+  }
+
+  // ---------- 11. ORKA's look, without Style Settings ----------
+
+  /** Body classes and changed variables for the saved look. Runs at start and after every change in settings. */
+  applyLook() {
+    const look = this.settingsData.look;
+    document.body.classList.remove(...ALL_LOOK_CLASSES);
+    document.body.classList.add('orka-look', ...lookClasses(look));
+    this.setStyle('orka-look-css', lookCss(look));
+  }
+
+  /** One <style> element per job, made once, its text replaced after. */
+  setStyle(id, css) {
+    let el = document.getElementById(id);
+    if (!el) { el = document.createElement('style'); el.id = id; document.head.appendChild(el); }
+    if (el.textContent !== css) el.textContent = css;
+  }
+
+  /** The first time: take ORKA's choices from Style Settings, if it was used, so nothing has to be set twice. */
+  async importStyleSettings() {
+    if (this.settingsData.lookImported) return;
+    const path = normalizePath(`${this.app.vault.configDir}/plugins/obsidian-style-settings/data.json`);
+    try {
+      if (await this.app.vault.adapter.exists(path)) {
+        const look = lookFromStyleSettings(JSON.parse(await this.app.vault.adapter.read(path)));
+        if (look) this.settingsData.look = look;
+      }
+    } catch (error) {
+      console.error('ORKA Helper: Style Settings choices unreadable, keeping the defaults', error);
+    }
+    this.settingsData.lookImported = true;
+    await this.saveSettings();
+  }
+
+  async setLook(key, value) {
+    this.settingsData.look = lookFrom(Object.assign({}, this.settingsData.look, { [key]: value }));
+    this.applyLook();
+    await this.saveSettings();
+  }
+
+  // ---------- 12. folders: colours, and a click on a name opens its index page ----------
+
+  registerFolders() {
+    this.registerDomEvent(document, 'click', (event) => this.guard('folder click', () => this.onFolderClick(event)), { capture: true });
+    this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => this.guard('folder menu', () => this.addFolderItems(menu, file))));
+    const later = () => this.queueFolderCss();
+    this.registerEvent(this.app.vault.on('create', later));
+    this.registerEvent(this.app.vault.on('delete', later));
+    this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+      // Obsidian moves the notes inside a renamed folder just after this event, so look a moment later.
+      if (file instanceof TFolder) setTimeout(() => this.guard('folder rename', () => this.followFolderRename(file, oldPath)), 300);
+      later();
+    }));
+    this.app.workspace.onLayoutReady(() => this.queueFolderCss());
+    this.registerEvent(this.app.workspace.on('file-open', () => this.guard('folder css', () => this.markOpenIndex())));
+  }
+
+  /** While an index page is open: its folder shows as the selected row, and folder names over a note's title that
+   *  have an index page get the clickable look. */
+  markOpenIndex() {
+    for (const el of document.querySelectorAll('.orka-index-open')) el.classList.remove('orka-index-open', 'is-active');
+    for (const el of document.querySelectorAll('.orka-has-index')) el.classList.remove('orka-has-index');
+    if (!this.settingsData.folderIndex || this.folderNotesOn()) return;
+    const file = this.app.workspace.getActiveFile();
+    if (!file || !file.parent) return;
+    if (file.path === indexNotePath(file.parent.path)) {
+      for (const title of document.querySelectorAll('.workspace-leaf-content[data-type="file-explorer"] .nav-folder-title')) {
+        if (title.getAttribute('data-path') === file.parent.path) title.classList.add('orka-index-open', 'is-active');
+      }
+    }
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    const parts = file.parent.path.split('/');
+    const crumbs = view ? [...view.containerEl.querySelectorAll('.view-header-title-parent .view-header-breadcrumb')] : [];
+    if (crumbs.length !== parts.length) return;
+    crumbs.forEach((crumb, i) => {
+      const folder = parts.slice(0, i + 1).join('/');
+      if (this.app.vault.getAbstractFileByPath(indexNotePath(folder)) instanceof TFile) crumb.classList.add('orka-has-index');
+    });
+  }
+
+  /** Folder Notes does this job too; with it on, ORKA stays out of its way. */
+  folderNotesOn() {
+    const plugins = this.app.plugins && this.app.plugins.enabledPlugins;
+    return Boolean(plugins && plugins.has('folder-notes'));
+  }
+
+  queueFolderCss() {
+    if (this.folderCssTimer) clearTimeout(this.folderCssTimer);
+    this.folderCssTimer = setTimeout(() => this.guard('folder css', () => this.drawFolderCss()), 300);
+  }
+
+  /** Every folder that has an index page. */
+  indexFolders() {
+    return this.app.vault.getAllLoadedFiles()
+      .filter((f) => f instanceof TFolder && f.path !== '/' && this.app.vault.getAbstractFileByPath(indexNotePath(f.path)) instanceof TFile)
+      .map((f) => f.path);
+  }
+
+  drawFolderCss() {
+    this.markOpenIndex();
+    const s = this.settingsData;
+    let css = folderColourCss(s.folderColours);
+    if (s.folderIndex && !this.folderNotesOn()) {
+      const folders = this.indexFolders();
+      css += indexFolderCss(folders, s.hideIndexNotes);
+      this.indexed = new Set(folders);
+    } else {
+      this.indexed = new Set();
+    }
+    this.setStyle('orka-folder-css', css);
+  }
+
+  /** A click on a folder's name (not its + or −) opens its index page and unfolds it. Ctrl or Cmd opens a new tab. */
+  onFolderClick(event) {
+    if (!this.settingsData.folderIndex || this.folderNotesOn() || event.button !== 0 || event.shiftKey || event.altKey) return;
+    const target = event.target && event.target.nodeType === 1 ? event.target : event.target && event.target.parentElement;
+    if (!target) return;
+    let folderPath = null;
+    const name = target.closest('.nav-folder-title-content');
+    if (name && !target.closest('.collapse-icon') && !name.isContentEditable) {
+      const title = name.closest('.nav-folder-title');
+      if (title && title.closest('.workspace-leaf-content[data-type="file-explorer"]')) folderPath = title.getAttribute('data-path');
+    }
+    // The folder names over a note's title ("20 Projects / Active / ...") open their index pages too.
+    const crumb = !folderPath && target.closest('.view-header-title-parent .view-header-breadcrumb');
+    if (crumb) {
+      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+      const crumbs = [...crumb.parentElement.querySelectorAll('.view-header-breadcrumb')];
+      if (view && view.file && view.file.parent) {
+        const parts = view.file.parent.path.split('/');
+        const index = crumbs.indexOf(crumb);
+        if (index >= 0 && crumbs.length === parts.length) folderPath = parts.slice(0, index + 1).join('/');
+      }
+    }
+    if (!folderPath) return;
+    const note = this.app.vault.getAbstractFileByPath(indexNotePath(folderPath));
+    if (!(note instanceof TFile)) return; // no index page: Obsidian folds and unfolds as usual
+    event.preventDefault();
+    event.stopPropagation();
+    this.app.workspace.getLeaf(event.ctrlKey || event.metaKey ? 'tab' : false).openFile(note);
+    this.unfold(folderPath);
+  }
+
+  /** Open a folder in the file list (Obsidian's own list, read with care: it isn't public). */
+  unfold(folderPath) {
+    const leaf = this.app.workspace.getLeavesOfType('file-explorer')[0];
+    const item = leaf && leaf.view && leaf.view.fileItems && leaf.view.fileItems[folderPath];
+    if (item && item.collapsed && typeof item.setCollapsed === 'function') item.setCollapsed(false);
+  }
+
+  addFolderItems(menu, file) {
+    if (!(file instanceof TFolder) || file.path === '/') return;
+    const notePath = indexNotePath(file.path);
+    const note = this.app.vault.getAbstractFileByPath(notePath);
+    if (note instanceof TFile) {
+      menu.addItem((item) => item.setTitle('Open index page').setIcon('layout-panel-top').onClick(() => this.app.workspace.getLeaf(false).openFile(note)));
+    } else {
+      menu.addItem((item) => item.setTitle('Make an index page').setIcon('layout-panel-top').onClick(() => this.guard('Make an index page', () => this.makeIndexPage(file))));
+    }
+    menu.addItem((item) => item.setTitle('Colour…').setIcon('palette').onClick(() => new FolderColourModal(this.app, this, file.path).open()));
+  }
+
+  async makeIndexPage(folder) {
+    const path = indexNotePath(folder.path);
+    if (this.app.vault.getAbstractFileByPath(path)) return;
+    const note = await this.app.vault.create(path, indexNoteText(folder.name));
+    await this.app.workspace.getLeaf(false).openFile(note);
+    this.queueFolderCss();
+  }
+
+  async setFolderColour(path, hue) {
+    if (hue && FOLDER_HUES[hue]) this.settingsData.folderColours[path] = hue;
+    else delete this.settingsData.folderColours[path];
+    await this.saveSettings();
+    this.drawFolderCss();
+  }
+
+  /** A renamed folder keeps its index page (renamed to match) and its colour. */
+  async followFolderRename(file, oldPath) {
+    if (!(file instanceof TFolder)) return;
+    const colours = this.settingsData.folderColours;
+    let moved = false;
+    for (const path of Object.keys(colours)) {
+      if (path === oldPath || path.startsWith(`${oldPath}/`)) {
+        colours[file.path + path.slice(oldPath.length)] = colours[path];
+        delete colours[path];
+        moved = true;
+      }
+    }
+    if (moved) await this.saveSettings();
+    if (!this.settingsData.folderIndex || this.folderNotesOn()) return;
+    const target = indexRenameTarget(file.path, oldPath);
+    if (!target) return;
+    const note = this.app.vault.getAbstractFileByPath(target.from);
+    if (note instanceof TFile && !this.app.vault.getAbstractFileByPath(target.to)) await this.app.fileManager.renameFile(note, target.to);
   }
 
   // ---------- 1. section letters ----------
@@ -2135,23 +2508,102 @@ class OrkaSettingTab extends PluginSettingTab {
 
   display() {
     const { containerEl } = this;
+    const plugin = this.plugin;
+    const settings = plugin.settingsData;
+    const look = () => plugin.settingsData.look;
     containerEl.empty();
-    const settings = this.plugin.settingsData;
-    new Setting(containerEl)
-      .setName('Double-click to edit')
-      .setDesc('Double-click text in reading view to edit it at that spot. If ORKA can\'t tell the spot for sure, the note stays as it is. On a phone or tablet, Obsidian\'s own double tap opens the editor instead.')
-      .addToggle((toggle) => toggle.setValue(settings.doubleClickEdit).onChange(async (value) => {
-        settings.doubleClickEdit = value;
-        await this.plugin.saveSettings();
-      }));
-    new Setting(containerEl)
-      .setName('Esc goes back to reading view')
-      .setDesc('Press Esc in the editor to read again. Ctrl+E (Cmd+E on a Mac) always works too. Ignored when Vim keys are on.')
-      .addToggle((toggle) => toggle.setValue(settings.escToReading).onChange(async (value) => {
-        settings.escToReading = value;
-        await this.plugin.saveSettings();
-      }));
+    const heading = (text) => new Setting(containerEl).setName(text).setHeading();
+    const toggle = (name, desc, get, set) => new Setting(containerEl).setName(name).setDesc(desc)
+      .addToggle((t) => t.setValue(get()).onChange(async (value) => { await set(value); }));
+    const choice = (name, desc, key, options) => new Setting(containerEl).setName(name).setDesc(desc)
+      .addDropdown((d) => { for (const [value, label] of Object.entries(options)) d.addOption(value, label); d.setValue(look()[key]).onChange((value) => plugin.setLook(key, value)); });
+    const slider = (name, desc, key, unit) => {
+      const [min, max, step] = LOOK_RANGES[key];
+      new Setting(containerEl).setName(name).setDesc(desc)
+        .addSlider((s) => s.setLimits(min, max, step).setValue(look()[key]).setDynamicTooltip().onChange((value) => plugin.setLook(key, value)))
+        .addExtraButton((b) => b.setIcon('rotate-ccw').setTooltip(`Back to ${LOOK_DEFAULTS[key]}${unit}`).onClick(async () => { await plugin.setLook(key, LOOK_DEFAULTS[key]); this.display(); }));
+    };
+    const lookToggle = (name, desc, key) => toggle(name, desc, () => look()[key], (value) => plugin.setLook(key, value));
+
+    heading('Page');
+    choice('Page ground', 'The pattern behind your notes.', 'ground', { dotted: 'Dotted', squared: 'Squared', ruled: 'Ruled', plain: 'Plain' });
+    slider('Text size', 'Pixels. 15 dense, 16 regular, 17 large.', 'textPx', 'px');
+    slider('Text weight', '400 normal, 450 a touch bolder.', 'textWeight', '');
+    slider('Space between words', 'In em. 0.04 suggested, 0 for none.', 'wordSpace', 'em');
+    slider('Note width', 'Pixels. Index pages run wider.', 'noteWidth', 'px');
+    lookToggle('Headings hug their text', 'Sub-headings sit close to their own text.', 'tightHeadings');
+
+    heading('Sections');
+    choice('Section headings', 'Lettered colour strips, or plain headings.', 'headings', { letters: 'Lettered colour strips', four: 'Plain, four-colour mark', gold: 'Plain, short gold line' });
+    choice('Section colours', 'The colours sections take in turn.', 'sectionColours', { eight: 'Eight colours', four: 'Four (gold, blue, green, coral)', one: 'One (blue)' });
+
+    heading('The four bars under each title');
+    ['First bar', 'Second bar', 'Third bar', 'Fourth bar'].forEach((name, i) => {
+      new Setting(containerEl).setName(name).setDesc('Day, then night.')
+        .addColorPicker((c) => c.setValue(look().bars.light[i]).onChange((hex) => this.setBar('light', i, hex)))
+        .addColorPicker((c) => c.setValue(look().bars.dark[i]).onChange((hex) => this.setBar('dark', i, hex)))
+        .addExtraButton((b) => b.setIcon('rotate-ccw').setTooltip('Back to the default').onClick(async () => {
+          await this.setBar('light', i, LOOK_DEFAULTS.bars.light[i]);
+          await this.setBar('dark', i, LOOK_DEFAULTS.bars.dark[i]);
+          this.display();
+        }));
+    });
+
+    heading('Menu and side panes');
+    choice('Side panels', 'Same shade as the page, or darker.', 'sidePanels', { same: 'Same shade as the page', tinted: 'A shade darker' });
+    lookToggle('Folders-only menu', 'The file list shows folders only. Click a folder\'s name for its index page.', 'foldersOnly');
+    toggle('Click a folder to open its index page', 'A folder\'s index page is the note inside it with the folder\'s own name. Click the name to open it; click + or − to fold. Right-click a folder to make one. Off while the Folder Notes plugin is on.',
+      () => settings.folderIndex, async (value) => { settings.folderIndex = value; await plugin.saveSettings(); plugin.drawFolderCss(); });
+    toggle('Hide index pages inside their folders', 'The folder\'s name already opens it.',
+      () => settings.hideIndexNotes, async (value) => { settings.hideIndexNotes = value; await plugin.saveSettings(); plugin.drawFolderCss(); });
+    new Setting(containerEl).setName('Folder colours').setDesc('Right-click any folder, then Colour…');
+
+    heading('Night and decoration');
+    choice('Night glow', 'How much the night look glows.', 'glow', { off: 'Off', soft: 'Soft', full: 'Full' });
+    lookToggle('Black night', 'The old near-black instead of chocolate.', 'blackNight');
+    lookToggle('Hide the line under the cards', '', 'hideCardLine');
+    lookToggle('Gold edge while editing', 'A thin gold line beside the text tells you you\'re editing, not reading.', 'editEdge');
+
+    heading('Editing');
+    toggle('Double-click to edit', 'Double-click text in reading view to edit it at that spot. If ORKA can\'t tell the spot for sure, the note stays as it is. On a phone or tablet, Obsidian\'s own double tap opens the editor instead.',
+      () => settings.doubleClickEdit, async (value) => { settings.doubleClickEdit = value; await plugin.saveSettings(); });
+    toggle('Esc goes back to reading view', 'Press Esc in the editor to read again. Ctrl+E (Cmd+E on a Mac) always works too. Ignored when Vim keys are on.',
+      () => settings.escToReading, async (value) => { settings.escToReading = value; await plugin.saveSettings(); });
   }
+
+  async setBar(mode, i, hex) {
+    const bars = JSON.parse(JSON.stringify(this.plugin.settingsData.look.bars));
+    bars[mode][i] = hex;
+    await this.plugin.setLook('bars', bars);
+  }
+}
+
+class FolderColourModal extends Modal {
+  constructor(app, plugin, folderPath) {
+    super(app);
+    this.plugin = plugin;
+    this.folderPath = folderPath;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass('orka-colour-modal');
+    contentEl.createEl('h3', { text: `Colour for ${this.folderPath.split('/').pop()}` });
+    const row = contentEl.createDiv({ cls: 'orka-colour-row' });
+    const current = this.plugin.settingsData.folderColours[this.folderPath];
+    const dark = document.body.classList.contains('theme-dark');
+    for (const [hue, h] of Object.entries(FOLDER_HUES)) {
+      const swatch = row.createEl('button', { cls: 'orka-colour-swatch', attr: { 'aria-label': h.label, title: h.label } });
+      swatch.style.backgroundColor = dark ? h.dark : h.light;
+      if (hue === current) swatch.addClass('is-current');
+      swatch.addEventListener('click', () => { this.plugin.guard('Colour', () => this.plugin.setFolderColour(this.folderPath, hue)); this.close(); });
+    }
+    const none = contentEl.createEl('button', { text: current ? 'No colour' : 'Cancel', cls: 'orka-colour-none' });
+    none.addEventListener('click', () => { if (current) this.plugin.guard('Colour', () => this.plugin.setFolderColour(this.folderPath, null)); this.close(); });
+  }
+
+  onClose() { this.contentEl.empty(); }
 }
 
 class DateModal extends Modal {
@@ -2554,4 +3006,6 @@ Object.assign(module.exports, {
   backgroundEntry, parseBackgroundEntry, upsertBackground, backgroundIdOf, withEye, plainBackground, fillTemplate, periodProgress,
   eyeIdOf, sectionNameAt, dedupeTodaySection, jumpTargets, readOpened, openTasksToCarry, addToToday, removeCarried,
   readableSource, locateClick, wordAround, offsetToPos,
+  LOOK_DEFAULTS, lookFrom, lookClasses, lookCss, lookFromStyleSettings, ALL_LOOK_CLASSES,
+  FOLDER_HUES, indexNotePath, cssPath, folderColourCss, indexFolderCss, indexNoteText, indexRenameTarget,
 });

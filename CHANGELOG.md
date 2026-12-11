@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0 (December 2026)
+- ORKA's look has its own settings here (Settings → ORKA Helper), so Style Settings is no longer needed. Choices made in Style Settings carry over once. Needs ORKA theme 1.4.0.
+- Click a folder's name to open its index page (the note inside it with the folder's name) and unfold it; + and − only fold. The page hides inside its folder, renames with it, and can be made from the folder's right-click menu. The Folder Notes plugin is no longer needed.
+- Right-click a folder to colour it with one of eight ORKA hues.
+- Includes 1.6.0 (double-click to edit), which wasn't released on its own.
+
 ## 1.6.0 (December 2026)
 - Double-click text in reading view to edit it: the editor opens with that word selected. If ORKA can't tell the spot for sure, the note stays in reading view.
 - Esc goes back to reading view. Ctrl+E still works.

@@ -2,6 +2,30 @@
 
 Newest Run entry first.
 
+## Run 2026-12-11: ORKA's settings in the Helper, index pages, folder colours (1.7.0 on a branch; theme 1.4.0 on a branch)
+
+### Asked
+Adopt the review's Adopt list: ORKA's settings in the Helper (no Style Settings), folder click opens its index page (one plugin fewer: Folder Notes), folder colours, Bases look, Notebook Navigator colours, an editing cue. Trim the theme: drop the Border features ORKA never shows (the phone is slow). Phone double tap on hold (the owner tests on the real vault). Setup command: design only.
+
+### Done
+- Helper branch `feature/orka-settings` (on top of `feature/double-click-to-edit`), version 1.7.0.
+- Look settings: `LOOK_DEFAULTS`, `lookFrom`, `lookClasses`, `lookCss`, `lookFromStyleSettings`. Body gets `orka-look` plus the chosen `vl-*` classes; changed values only go in `<style id="orka-look-css">` as `body.orka-look { ... }` (same weight as Style Settings used). Style Settings' saved ORKA choices are read once (`lookImported`).
+- Index pages: click a folder name (capture-phase click, not the collapse icon) opens `<folder>/<name>.md` and unfolds it (file explorer `fileItems[path].setCollapsed(false)`, not public API, guarded). Breadcrumbs over a note's title too. Generated CSS hides the index note and marks clickable names. Folder rename renames the index note 300 ms later (Obsidian moves the children after the event). Steps aside when Folder Notes is on.
+- Folder colours: right-click, Colour… (a swatch modal), eight hues; CSS generated per path into `<style id="orka-folder-css">`; follows folder renames.
+- Settings tab: every option from the theme's old Style Settings section, plus the folder and double-click switches.
+- Tests: `node --test` 76 pass, 0 fail (7 new). Checked in Obsidian 1.15.1 on a copy of the demo vault with Style Settings and Folder Notes off: settings tab draws, a look change sets the class and variable, folder click opens and unfolds, + only folds, index rows hidden, Make an index page, rename follows both ways, breadcrumb click, colours day and night, phone emulation draws Home with no console errors.
+- Theme branch `feature/slim-and-helper-settings`, version 1.4.0: Border's Style Settings frozen at their defaults (474 selectors and 220 rules gone, every @settings block removed; a default option's class became `:not(.orka-x)` so weights are unchanged), 946 KB to 736 KB. `npm run same-look`: no element differs except the new editing edge. `npm test`: 124 pass. `vl-tight-headings` became `:not(.vl-loose-headings)` so the theme alone draws every ORKA default. Added: Bases look, editing edge (`vl-edit-cue-off`), Notebook Navigator variables.
+
+### Next
+- The owner tries both branches in the demo vault, then merges the theme and the Helper together (Helper 1.7.0 needs theme 1.4.0 for the settings to show; each works alone with defaults).
+- In the vault after release: turn off Style Settings and Folder Notes (move them to DELETE ME if wanted).
+- Phone double tap landing on the tapped word: on hold until the owner can test on the vault's phone.
+- Setup command: design only so far.
+
+### Uncertain
+- Notebook Navigator colours are mapped from its theming guide; not seen in the app (it isn't installed in the test copy).
+- Not run on Windows or a real phone.
+
 ## Run 2026-12-10: double-click to edit (helper 1.6.0, on a branch)
 
 ### Asked

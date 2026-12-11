@@ -12,6 +12,8 @@ The plugin half of the [ORKA theme](https://github.com/dColorOfBoom/orka-obsidia
 - **A calendar and progress rings** for the day, month and year.
 - **One pane on the phone and iPad:** calendar, Jump to and the timer, stacked.
 - **Double-click to edit.** Double-click a word in reading view and the editor opens on that word. Esc takes you back.
+- **ORKA's own settings.** Page ground, width, text size, section look, bar colours, night look: all in Settings → ORKA Helper. No Style Settings.
+- **Folders that open their index page.** Click a folder's name to open the note inside it with the folder's name. Right-click any folder to colour it. No Folder Notes plugin.
 
 ## Install
 
@@ -34,6 +36,9 @@ Settings → Community plugins → Browse → search **ORKA Helper** → Install
 - **ORKA pane** (phone and iPad). The calendar, Jump to (the open note's headings; tap to scroll there) and the focus timer in one side pane. Each device opens its panels once by itself and remembers that on the device, not in synced settings.
 - **Today stays single.** After Start today, and when a sync merges today's note, exact duplicate open to-dos under Today are removed. Also a command: Remove duplicate to-dos from Today.
 - **Double-click to edit** (computer). Double-click text in reading view: the editor opens with that word selected. It works in paragraphs, headings, lists, callouts and tables. If the same text shows up twice in one block, or ORKA can't find it in the Markdown, the note stays in reading view instead of guessing. Links, tags, embeds, buttons, Dataview results and callout titles keep their own click. Esc (or Ctrl+E) goes back to reading view. Hold Alt, Shift or Ctrl while double-clicking to select a word without editing. Both are switches in the plugin's settings. On a phone or tablet Obsidian's own double tap opens the editor, so ORKA stays out of it.
+- **Settings → ORKA Helper.** Everything ORKA's look offers: page ground, text size and weight, word spacing, note width, how headings sit, section headings and colours, the four bars under each title (day and night), side panel shade, folders-only menu, night glow, black night, the line under the cards, the gold edge while editing. Choices made in Style Settings before carry over once, by themselves. The theme draws its defaults with nothing set, so a fresh vault looks right before you open the settings.
+- **Index pages.** A folder's index page is the note inside it with the folder's own name (`20 Projects/20 Projects.md`). Click the folder's name to open it and unfold the folder; click + or − to fold only; Ctrl or Cmd for a new tab. The folder names over a note's title open their index pages too. The page itself hides inside its folder, and its folder shows as selected while it's open. Rename a folder and its index page is renamed with it. Right-click a folder without one: Make an index page. With the Folder Notes plugin on, ORKA leaves all this to it.
+- **Folder colours.** Right-click a folder, Colour…, pick one of eight ORKA hues (or No colour). The name and a round folder badge take the colour, day and night. Saved in the plugin's settings, so it syncs.
 - **Quick add** (a command, also for the phone toolbar) and **Move to DELETE ME** in the file menu.
 
 The daily-note features read your Daily notes settings. The Today, Deck, Waiting and Background features only appear when those notes exist (`10 Today/Deck.md`, `10 Today/Background.md`).
